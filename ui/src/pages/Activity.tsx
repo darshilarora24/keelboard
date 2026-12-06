@@ -1,0 +1,96 @@
+import type { ActivityEntry, Agent } from "@keelboard/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import { ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
+
+function describe(a: ActivityEntry, agents: Agent[] | undefined): string {
+  const d = a.details as Record<string, any>;
+  const who = (id: unknown) => agentLabel(agents, (id as string) ?? null);
+  switch (a.action) {
+    case "company.created":
+      return `created the company ${d.name}`;
+    case "company.updated":
+      return "updated the company";
+    case "agent.created":
+      return `hired ${d.name} as ${d.title}`;
+    case "agent.updated":
+      return d.status ? `set ${who(a.entityId)} to ${d.status}` : `updated ${who(a.entityId)}`;
+    case "task.created":
+      return `created ${d.identifier} "${d.title}"${d.assigneeAgentId ? ` for ${who(d.assigneeAgentId)}` : ""}`;
+    case "task.updated": {
+      const parts = Object.entries(d.changes ?? {}).map(([k, v]: [string, any]) =>
+        k === "assigneeAgentId" ? `assigned to ${who(v.to)}` : k === "status" ? `${v.from} → ${v.to}` : `changed ${k}`,
+      );
+      return `updated ${d.identifier}: ${parts.join(", ")}`;
+    }
+    case "comment.created":
+      return `commented on ${d.identifier}: "${d.excerpt}${String(d.excerpt).length >= 140 ? "…" : ""}"`;
+    case "run.queued":
+      return `queued a run for ${who(d.agentId)} (${d.reason})`;
+    case "run.started":
+      return `started a run for ${who(d.agentId)}`;
+    case "run.succeeded":
+      return `run for ${who(d.agentId)} finished`;
+    case "run.failed":
+      return `run for ${who(d.agentId)} failed${d.error ? `: ${d.error}` : ""}`;
+    case "run.cancelled":
+      return `run for ${who(d.agentId)} was stopped`;
+    case "run.skipped":
+      return `did not wake ${who(a.entityId)}: ${d.why}`;
+    default:
+      return a.action;
+  }
+}
+
+export function ActivityPage() {
+  const companyId = useCompanyId();
+  const agents = useAgents(companyId);
+  const activity = useQuery({ queryKey: ["activity", companyId], queryFn: () => api.activity(companyId) });
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <h1>Activity</h1>
+          <p className="sub">Every change, by the board, by agents during their runs, and by the system.</p>
+        </div>
+      </div>
+      <ErrorBox error={activity.error} />
+      <div className="panel" style={{ padding: 0 }}>
+        {activity.isLoading ? (
+          <Loading />
+        ) : (
+          <table>
+            <tbody>
+              {activity.data?.map((a) => (
+                <tr key={a.id}>
+                  <td className="small sub" style={{ width: 90 }} title={a.createdAt}>
+                    {timeAgo(a.createdAt)}
+                  </td>
+                  <td className="small" style={{ width: 200 }}>
+                    <strong>{a.actorType === "agent" ? agentLabel(agents.data, a.actorId) : a.actorType === "board" ? "Board" : "System"}</strong>
+                  </td>
+                  <td className="small">
+                    {describe(a, agents.data)}
+                    {a.runId && (
+                      <>
+                        {" · "}
+                        <Link to={`/c/${companyId}/runs/${a.runId}`}>run</Link>
+                      </>
+                    )}
+                    {a.entityType === "run" && (
+                      <>
+                        {" · "}
+                        <Link to={`/c/${companyId}/runs/${a.entityId}`}>view</Link>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

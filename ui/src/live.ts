@@ -1,0 +1,47 @@
+import type { RunEvent, StreamEvent } from "@keelboard/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+/** Subscribes to the company's event stream and refreshes the affected queries. */
+export function useCompanyStream(companyId: string | undefined): boolean {
+  const qc = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (!companyId) return;
+    const source = new EventSource(`/api/companies/${companyId}/stream`);
+    source.onopen = () => setConnected(true);
+    source.onerror = () => setConnected(false);
+    source.onmessage = (msg) => {
+      const e = JSON.parse(msg.data) as StreamEvent;
+      switch (e.type) {
+        case "task.changed":
+          qc.invalidateQueries({ queryKey: ["tasks", companyId] });
+          qc.invalidateQueries({ queryKey: ["task", companyId] });
+          break;
+        case "comment.added":
+          qc.invalidateQueries({ queryKey: ["task", companyId] });
+          break;
+        case "agent.changed":
+          qc.invalidateQueries({ queryKey: ["agents", companyId] });
+          break;
+        case "run.changed":
+          qc.invalidateQueries({ queryKey: ["runs", companyId] });
+          qc.invalidateQueries({ queryKey: ["run", companyId, e.runId] });
+          break;
+        case "run.event":
+          qc.setQueryData(["run", companyId, e.runId], (old: { events: RunEvent[] } | undefined) =>
+            old && !old.events.some((x) => x.id === e.event.id) ? { ...old, events: [...old.events, e.event] } : old,
+          );
+          break;
+        case "activity.added":
+          qc.invalidateQueries({ queryKey: ["activity", companyId] });
+          break;
+      }
+    };
+    return () => {
+      source.close();
+      setConnected(false);
+    };
+  }, [companyId, qc]);
+  return connected;
+}
