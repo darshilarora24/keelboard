@@ -1,6 +1,9 @@
 import type {
   ActivityEntry,
   Agent,
+  Approval,
+  ApprovalStatus,
+  BudgetStatus,
   Comment,
   Company,
   CompanyAnalytics,
@@ -40,6 +43,14 @@ const c = (companyId: string) => `/companies/${companyId}`;
 export const api = {
   companies: () => request<Company[]>("GET", "/companies"),
   company: (id: string) => request<Company>("GET", c(id)),
+  updateCompany: (id: string, patch: { name?: string; mission?: string; budgetMonthlyUsd?: number | null }) =>
+    request<Company>("PATCH", c(id), patch),
+
+  budget: (cid: string) => request<BudgetStatus>("GET", `${c(cid)}/budget`),
+  approvals: (cid: string, status?: ApprovalStatus) =>
+    request<Approval[]>("GET", `${c(cid)}/approvals${status ? `?status=${status}` : ""}`),
+  decideApproval: (cid: string, id: string, approve: boolean, note: string) =>
+    request<Approval>("POST", `${c(cid)}/approvals/${id}/${approve ? "approve" : "reject"}`, { note }),
   createCompany: (input: { name: string; mission?: string; prefix?: string; team?: OrgDesignAgent[] }) =>
     request<Company>("POST", "/companies", input),
   designOrg: (description: string, size: "small" | "medium" | "large") =>
@@ -59,7 +70,14 @@ export const api = {
   agents: (cid: string) => request<Agent[]>("GET", `${c(cid)}/agents`),
   createAgent: (
     cid: string,
-    input: { name: string; title: string; reportsTo: string | null; instructions?: string; model?: string },
+    input: {
+      name: string;
+      title: string;
+      reportsTo: string | null;
+      instructions?: string;
+      model?: string;
+      budgetMonthlyUsd?: number | null;
+    },
   ) => request<Agent>("POST", `${c(cid)}/agents`, input),
   updateAgent: (cid: string, id: string, patch: Partial<Agent>) =>
     request<Agent>("PATCH", `${c(cid)}/agents/${id}`, patch),

@@ -2,7 +2,8 @@ import type { Agent } from "@keelboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
-import { AgentSelect, Badge, ErrorBox, Loading, useAgents, useCompanyId } from "../components";
+import { AgentSelect, ErrorBox, Loading, useAgents, useCompanyId } from "../components";
+import { pauseLabel } from "./Budgets";
 
 export function OrgPage() {
   const companyId = useCompanyId();
@@ -65,7 +66,7 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
               <span className="dot pulse" /> working
             </>
           )}
-          {agent.status === "paused" && <Badge value="paused" />}
+          {agent.status === "paused" && <span className="badge paused">{pauseLabel(agent.pausedReason)}</span>}
         </span>
       </div>
       <span className="title">
@@ -76,7 +77,12 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
         <button className="small" onClick={() => wake.mutate()} disabled={agent.status !== "active" || wake.isPending}>
           Wake
         </button>
-        <button className="small" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
+        <button
+          className="small"
+          onClick={() => toggle.mutate()}
+          disabled={toggle.isPending}
+          title={agent.pausedReason && agent.pausedReason !== "board" ? "Raise the budget on the Budgets page to keep this agent working" : undefined}
+        >
           {agent.status === "active" ? "Pause" : "Resume"}
         </button>
       </div>

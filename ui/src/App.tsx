@@ -4,6 +4,8 @@ import { api } from "./api";
 import { Loading } from "./components";
 import { useCompanyStream } from "./live";
 import { ActivityPage } from "./pages/Activity";
+import { ApprovalsPage } from "./pages/Approvals";
+import { BudgetsPage } from "./pages/Budgets";
 import { MemoryPage } from "./pages/Memory";
 import { ScorecardsPage } from "./pages/Scorecards";
 import { NewCompanyPage } from "./pages/NewCompany";
@@ -43,6 +45,8 @@ function CompanyShell() {
         <Route path="activity" element={<ActivityPage />} />
         <Route path="scorecards" element={<ScorecardsPage />} />
         <Route path="memory" element={<MemoryPage />} />
+        <Route path="approvals" element={<ApprovalsPage />} />
+        <Route path="budgets" element={<BudgetsPage />} />
         <Route path="*" element={<Navigate to="tasks" replace />} />
       </Routes>
     </Shell>
@@ -57,7 +61,13 @@ function Shell({ companyId, children }: { companyId?: string; children: React.Re
     queryFn: () => api.runs(companyId!),
     enabled: Boolean(companyId),
   });
+  const pending = useQuery({
+    queryKey: ["approvals", companyId],
+    queryFn: () => api.approvals(companyId!),
+    enabled: Boolean(companyId),
+  });
   const connected = useCompanyStream(companyId);
+  const waiting = pending.data?.filter((a) => a.status === "pending").length ?? 0;
   const live = runs.data?.filter((r) => r.status === "running").length ?? 0;
 
   return (
@@ -83,6 +93,14 @@ function Shell({ companyId, children }: { companyId?: string; children: React.Re
         {companyId && (
           <nav className="nav">
             <NavLink to={`/c/${companyId}/tasks`}>Tasks</NavLink>
+            <NavLink to={`/c/${companyId}/approvals`}>
+              Approvals
+              {waiting > 0 && (
+                <span className="count" aria-label={`${waiting} waiting`}>
+                  {waiting}
+                </span>
+              )}
+            </NavLink>
             <NavLink to={`/c/${companyId}/org`}>Org chart</NavLink>
             <NavLink to={`/c/${companyId}/runs`}>
               Live runs
@@ -93,6 +111,7 @@ function Shell({ companyId, children }: { companyId?: string; children: React.Re
               )}
             </NavLink>
             <NavLink to={`/c/${companyId}/scorecards`}>Scorecards</NavLink>
+            <NavLink to={`/c/${companyId}/budgets`}>Budgets</NavLink>
             <NavLink to={`/c/${companyId}/memory`}>Memory</NavLink>
             <NavLink to={`/c/${companyId}/activity`}>Activity</NavLink>
           </nav>

@@ -174,3 +174,21 @@ input[type="search"] { width: 100%; padding: 8px 10px; }
 .tag { background: #eeece7; color: #555e6c; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
 .memory.pinned { border-color: var(--brass); box-shadow: inset 3px 0 0 var(--brass); }
 .draft-agent { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: #fbfaf8; display: flex; flex-direction: column; gap: 8px; }
+
+.nav .count { background: var(--brass); color: var(--sidebar); border-radius: 999px; min-width: 20px; padding: 0 6px; font-size: 12px; font-weight: 700; text-align: center; line-height: 20px; }
+.badge.pending { background: var(--warn-soft); color: var(--warn); }
+.badge.approved { background: var(--ok-soft); color: var(--ok); }
+.badge.rejected { background: var(--bad-soft); color: var(--bad); }
+
+.meter-wrap { display: flex; flex-direction: column; gap: 5px; min-width: 180px; }
+.meter { height: 8px; border-radius: 4px; background: #eeece7; overflow: hidden; }
+.meter span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.meter.warn span { background: var(--brass); }
+.meter.over span { background: var(--bad); }
+.money-input { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.money-input input { width: 96px; font-variant-numeric: tabular-nums; }
+.money-input input[aria-invalid="true"] { border-color: var(--bad); }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; background: #fbfaf8; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.facts dt { color: var(--muted); font-weight: 600; }
+.facts dd { margin: 0; }

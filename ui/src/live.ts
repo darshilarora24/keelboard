@@ -24,12 +24,22 @@ export function useCompanyStream(companyId: string | undefined): boolean {
           break;
         case "agent.changed":
           qc.invalidateQueries({ queryKey: ["agents", companyId] });
+          qc.invalidateQueries({ queryKey: ["budget", companyId] });
+          break;
+        case "company.changed":
+          qc.invalidateQueries({ queryKey: ["companies"] });
+          qc.invalidateQueries({ queryKey: ["company", companyId] });
+          qc.invalidateQueries({ queryKey: ["budget", companyId] });
+          break;
+        case "approval.changed":
+          qc.invalidateQueries({ queryKey: ["approvals", companyId] });
           break;
         case "run.changed":
           qc.invalidateQueries({ queryKey: ["analytics", companyId] });
           qc.invalidateQueries({ queryKey: ["task", companyId] });
           qc.invalidateQueries({ queryKey: ["runs", companyId] });
           qc.invalidateQueries({ queryKey: ["run", companyId, e.runId] });
+          qc.invalidateQueries({ queryKey: ["budget", companyId] });
           break;
         case "run.event":
           qc.setQueryData(["run", companyId, e.runId], (old: { events: RunEvent[] } | undefined) =>

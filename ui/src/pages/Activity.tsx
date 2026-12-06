@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
 
+const money = (v: unknown) => (typeof v === "number" ? `$${v.toFixed(2)}` : "no cap");
+
 function describe(a: ActivityEntry, agents: Agent[] | undefined): string {
   const d = a.details as Record<string, any>;
   const who = (id: unknown) => agentLabel(agents, (id as string) ?? null);
@@ -11,11 +13,30 @@ function describe(a: ActivityEntry, agents: Agent[] | undefined): string {
     case "company.created":
       return `created the company ${d.name}`;
     case "company.updated":
-      return "updated the company";
+      return "budgetMonthlyUsd" in d
+        ? `set the company's monthly budget to ${money(d.budgetMonthlyUsd)}`
+        : "updated the company";
     case "agent.created":
       return `hired ${d.name} as ${d.title}`;
     case "agent.updated":
-      return d.status ? `set ${who(a.entityId)} to ${d.status}` : `updated ${who(a.entityId)}`;
+      if (d.status === "paused" && d.pausedReason && d.pausedReason !== "board")
+        return `paused ${who(a.entityId)}: ${d.pausedReason === "agent_budget" ? "its" : "the company's"} budget is used up`;
+      if (d.status === "active" && a.actorType === "system") return `resumed ${who(a.entityId)}: budget available again`;
+      if (d.status) return `set ${who(a.entityId)} to ${d.status}`;
+      if ("budgetMonthlyUsd" in d) return `set ${who(a.entityId)}'s monthly budget to ${money(d.budgetMonthlyUsd)}`;
+      return `updated ${who(a.entityId)}`;
+    case "budget.warning":
+      return `${d.scope === "company" ? "the company" : who(d.agentId)} has used ${Math.round(d.usedRatio * 100)}% of ${d.scope === "company" ? "its" : "their"} monthly budget (${money(d.spentUsd)} of ${money(d.budgetUsd)})`;
+    case "budget.exhausted":
+      return d.scope === "company"
+        ? `the company's monthly budget is used up; paused ${d.paused?.length ?? 0} agent(s)`
+        : `${who(d.agentId)}'s monthly budget is used up; paused them`;
+    case "approval.requested":
+      return `asked the board: "${d.title}"`;
+    case "approval.approved":
+      return `approved "${d.title}"${d.note ? `: ${d.note}` : ""}`;
+    case "approval.rejected":
+      return `rejected "${d.title}"${d.note ? `: ${d.note}` : ""}`;
     case "task.created":
       return `created ${d.identifier} "${d.title}"${d.assigneeAgentId ? ` for ${who(d.assigneeAgentId)}` : ""}`;
     case "task.updated": {
@@ -82,6 +103,12 @@ export function ActivityPage() {
                       <>
                         {" · "}
                         <Link to={`/c/${companyId}/runs/${a.runId}`}>run</Link>
+                      </>
+                    )}
+                    {a.entityType === "approval" && (
+                      <>
+                        {" · "}
+                        <Link to={`/c/${companyId}/approvals`}>view</Link>
                       </>
                     )}
                     {a.entityType === "run" && (
