@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { AgentSelect, Badge, ErrorBox, Loading, agentLabel, duration, timeAgo, useAgents, useCompanyId } from "../components";
+import { Markdown } from "../Markdown";
+import { AgentSelect, Badge, Elapsed, ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
 
 export function TaskDetailPage() {
   const companyId = useCompanyId();
@@ -63,7 +64,7 @@ export function TaskDetailPage() {
         <Badge value={t.status} />
       </div>
 
-      <div className="grid2">
+      <div className="grid2 task-grid">
         <div className="stack">
           <div className="panel">
             <h3>Description</h3>
@@ -113,7 +114,9 @@ export function TaskDetailPage() {
                     )}
                   </span>
                 </div>
-                <div className="body">{c.body}</div>
+                <div className="body md-wrap">
+                  <Markdown text={c.body} />
+                </div>
               </div>
             ))}
             <form
@@ -186,7 +189,9 @@ export function TaskDetailPage() {
                   <Link key={r.id} className="run-item" to={`/c/${companyId}/runs/${r.id}`}>
                     <Badge value={r.status} />
                     <span className="small">{agentLabel(agents.data, r.agentId)}</span>
-                    <span className="small sub">{duration(r.startedAt, r.finishedAt)}</span>
+                    <span className="small sub">
+                      <Elapsed start={r.startedAt} end={r.finishedAt} />
+                    </span>
                   </Link>
                 ))}
               </div>

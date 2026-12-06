@@ -1,5 +1,6 @@
 import type { Agent } from "@keelboard/shared";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "./api";
 
@@ -72,4 +73,15 @@ export function AgentSelect({
       ))}
     </select>
   );
+}
+
+/** A duration that keeps counting while the run is still going. */
+export function Elapsed({ start, end }: { start: string | null; end: string | null }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!start || end) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [start, end]);
+  return <>{duration(start, end)}</>;
 }

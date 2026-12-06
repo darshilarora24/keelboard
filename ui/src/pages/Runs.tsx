@@ -2,7 +2,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { Badge, ErrorBox, Loading, agentLabel, duration, timeAgo, useAgents, useCompanyId } from "../components";
+import { Markdown } from "../Markdown";
+import { Badge, Elapsed, ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
 
 export function RunsPage() {
   const companyId = useCompanyId();
@@ -43,7 +44,7 @@ export function RunsPage() {
                     {taskLabel(r.taskId) || r.reason}
                   </div>
                 </span>
-                <span className="small sub">{r.startedAt ? duration(r.startedAt, r.finishedAt) : timeAgo(r.createdAt)}</span>
+                <span className="small sub">{r.startedAt ? <Elapsed start={r.startedAt} end={r.finishedAt} /> : timeAgo(r.createdAt)}</span>
               </Link>
             ))}
           </div>
@@ -98,7 +99,7 @@ function RunDetail({ companyId, runId, taskLabel }: { companyId: string; runId: 
             </>
           )}
           <dt>Duration</dt>
-          <dd className="small">{duration(r.startedAt, r.finishedAt) || "waiting to start"}</dd>
+          <dd className="small">{r.startedAt ? <Elapsed start={r.startedAt} end={r.finishedAt} /> : "waiting to start"}</dd>
           {r.costUsd != null && (
             <>
               <dt>Cost</dt>
@@ -122,7 +123,7 @@ function RunDetail({ companyId, runId, taskLabel }: { companyId: string; runId: 
       {r.summary && (
         <div className="panel">
           <h3>Final message</h3>
-          <div className="desc">{r.summary}</div>
+          <Markdown text={r.summary} />
         </div>
       )}
     </div>
