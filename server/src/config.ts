@@ -1,0 +1,36 @@
+import os from "node:os";
+import path from "node:path";
+
+export interface Config {
+  /** Folder for the database, the signing secret and agent workspaces. */
+  home: string;
+  host: string;
+  port: number;
+  /** Path to the Claude Code CLI, or "" to look it up on PATH. */
+  claudeBin: string;
+  /** Most agent runs allowed at once across the instance. */
+  maxConcurrentRuns: number;
+  /** A run is stopped after this many milliseconds. */
+  runTimeoutMs: number;
+  /** Max agentic turns per run passed to the CLI. */
+  maxTurns: number;
+}
+
+function intFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export function loadConfig(): Config {
+  return {
+    home: path.resolve(process.env.KEELBOARD_HOME || path.join(os.homedir(), ".keelboard")),
+    host: process.env.KEELBOARD_HOST || "127.0.0.1",
+    port: intFromEnv("KEELBOARD_PORT", 3737),
+    claudeBin: process.env.KEELBOARD_CLAUDE_BIN || "",
+    maxConcurrentRuns: intFromEnv("KEELBOARD_MAX_CONCURRENT_RUNS", 3),
+    runTimeoutMs: intFromEnv("KEELBOARD_RUN_TIMEOUT_MS", 15 * 60 * 1000),
+    maxTurns: intFromEnv("KEELBOARD_MAX_TURNS", 40),
+  };
+}
