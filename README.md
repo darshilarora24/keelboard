@@ -180,3 +180,7 @@ shared/   domain types and validators (used by server and UI)
 server/   API, SQLite store, orchestrator, Claude Code executor, agent MCP tools, tests
 ui/       React + Vite board
 ```
+
+## License
+
+Keelboard is released under the MIT License. See [LICENSE](LICENSE).

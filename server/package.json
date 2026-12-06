@@ -2,6 +2,7 @@
   "name": "@keelboard/server",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "node --disable-warning=ExperimentalWarning --import tsx --watch-path=src --watch-path=../shared/src src/index.ts --dev",
