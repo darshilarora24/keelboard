@@ -62,6 +62,7 @@ export function buildClaudeArgs(ctx: RunContext, mcpConfigPath: string, maxTurns
     ctx.systemPrompt,
   ];
   if (ctx.agent.model) args.push("--model", ctx.agent.model);
+  if (ctx.maxBudgetUsd != null) args.push("--max-budget-usd", Math.max(ctx.maxBudgetUsd, 0.0001).toFixed(4));
   return args;
 }
 
@@ -90,7 +91,7 @@ function truncate(s: string, n: number): string {
 export function handleStreamLine(
   line: string,
   emit: RunHooks["emit"],
-): { result?: string; costUsd?: number; isError?: boolean } | undefined {
+): { result?: string; costUsd?: number; isError?: boolean; subtype?: string } | undefined {
   let msg: any;
   try {
     msg = JSON.parse(line);
@@ -118,7 +119,12 @@ export function handleStreamLine(
   } else if (msg.type === "result") {
     const result = typeof msg.result === "string" ? msg.result : "";
     emit("result", `${msg.subtype ?? "done"} · ${msg.num_turns ?? "?"} turns${msg.total_cost_usd != null ? ` · $${Number(msg.total_cost_usd).toFixed(4)}` : ""}`);
-    return { result, costUsd: msg.total_cost_usd, isError: Boolean(msg.is_error) || msg.subtype !== "success" };
+    return {
+      result,
+      costUsd: msg.total_cost_usd,
+      isError: Boolean(msg.is_error) || msg.subtype !== "success",
+      subtype: msg.subtype,
+    };
   }
   return;
 }
@@ -206,7 +212,15 @@ export class ClaudeCliExecutor implements RunExecutor {
           exitCode: code,
           summary: final?.result || undefined,
           costUsd: final?.costUsd,
-          error: ok ? undefined : final?.isError ? `Claude Code reported an error: ${final.result || "unknown"}` : stderrTail.trim() || `exited with code ${code}`,
+          error: ok
+            ? undefined
+            : final?.subtype === "error_max_budget_usd"
+              ? "stopped: the run reached what was left of its budget"
+              : final?.subtype === "error_max_turns"
+                ? "stopped: the run reached its turn limit"
+                : final?.isError
+                  ? `Claude Code reported an error: ${final.result || final.subtype || "unknown"}`
+                  : stderrTail.trim() || `exited with code ${code}`,
         });
       });
 

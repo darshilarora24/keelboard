@@ -4,7 +4,13 @@ import {
   createAgentSchema,
   createCommentSchema,
   createCompanySchema,
+  APPROVAL_STATUSES,
+  type ApprovalStatus,
   createMemorySchema,
+  decideApprovalSchema,
+  requestBudgetSchema,
+  requestDecisionSchema,
+  requestHireSchema,
   createTaskSchema,
   hireTeamSchema,
   orgDesignRequestSchema,
@@ -17,6 +23,8 @@ import {
 } from "@keelboard/shared";
 import { type Actor, BOARD } from "./actor.js";
 import { companyAnalytics } from "./analytics.js";
+import type { Approvals } from "./approvals.js";
+import type { Budgets } from "./budget.js";
 import type { TokenSigner } from "./auth.js";
 import { transaction } from "./db.js";
 import type { OrgDesigner } from "./designer.js";
@@ -40,6 +48,8 @@ export interface AppDeps {
   orchestrator: Orchestrator;
   memory: MemoryStore;
   designer: OrgDesigner;
+  budgets: Budgets;
+  approvals: Approvals;
   /**
    * When true, requests without a token act as the board. Only safe while the server listens on loopback,
    * which is the default; see README "Security model".
@@ -48,7 +58,7 @@ export interface AppDeps {
 }
 
 export function createApi(deps: AppDeps): express.Router {
-  const { store, signer, orchestrator, memory, designer } = deps;
+  const { store, signer, orchestrator, memory, designer, budgets, approvals } = deps;
   const api = express.Router();
   api.use(express.json({ limit: "1mb" }));
 
@@ -215,6 +225,38 @@ export function createApi(deps: AppDeps): express.Router {
   company.get("/analytics", (req, res) => {
     const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
     res.json(companyAnalytics(store, cid(req), days));
+  });
+
+  // ---- budgets
+  company.get("/budget", (req, res) => {
+    res.json(budgets.status(cid(req)));
+  });
+
+  // ---- approvals: agents ask, the board decides
+  company.get("/approvals", (req, res) => {
+    const status = req.query.status as string | undefined;
+    if (status && !APPROVAL_STATUSES.includes(status as ApprovalStatus)) throw badRequest("unknown status");
+    res.json(approvals.list(cid(req), { status: status as ApprovalStatus | undefined }));
+  });
+  company.get("/approvals/:approvalId", (req, res) => {
+    res.json(approvals.get(cid(req), req.params.approvalId as string));
+  });
+  company.post("/approvals/hire", (req, res) => {
+    res.status(201).json(approvals.requestHire(cid(req), requestHireSchema.parse(req.body), req.actor));
+  });
+  company.post("/approvals/budget", (req, res) => {
+    res.status(201).json(approvals.requestBudget(cid(req), requestBudgetSchema.parse(req.body), req.actor));
+  });
+  company.post("/approvals/decision", (req, res) => {
+    res.status(201).json(approvals.requestDecision(cid(req), requestDecisionSchema.parse(req.body), req.actor));
+  });
+  company.post("/approvals/:approvalId/approve", boardOnly, (req, res) => {
+    const { note } = decideApprovalSchema.parse(req.body ?? {});
+    res.json(approvals.decide(cid(req), req.params.approvalId as string, true, note, req.actor));
+  });
+  company.post("/approvals/:approvalId/reject", boardOnly, (req, res) => {
+    const { note } = decideApprovalSchema.parse(req.body ?? {});
+    res.json(approvals.decide(cid(req), req.params.approvalId as string, false, note, req.actor));
   });
 
   // ---- company memory

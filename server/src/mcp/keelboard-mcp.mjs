@@ -182,6 +182,64 @@ const tools = [
       return list.map(({ id, title, content, tags, pinned }) => ({ id, title, content, tags, pinned }));
     },
   },
+  {
+    name: "request_hire",
+    description:
+      "Ask the board to hire a new agent. Use when the work needs a role nobody in the company has. The new agent reports to you unless you name another manager.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "A human first name" },
+        title: { type: "string" },
+        instructions: { type: "string", description: "What the new agent owns and how it should work" },
+        reason: { type: "string", description: "Why the company needs this role now" },
+        reportsTo: { type: "string", description: "Manager's agent id, name or title (default: you)" },
+        task: { type: "string", description: "Identifier of the related task (optional)" },
+      },
+      required: ["name", "title", "instructions", "reason"],
+    },
+    run: async ({ name, title, instructions, reason, reportsTo, task }) => {
+      const body = { name, title, instructions, reason, taskId: task ?? null };
+      if (reportsTo) body.reportsTo = await resolveAgent(reportsTo);
+      const a = await api("POST", "/approvals/hire", body);
+      return { approvalId: a.id, status: a.status, title: a.title };
+    },
+  },
+  {
+    name: "request_budget_increase",
+    description: "Ask the board to raise your monthly budget.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        toUsd: { type: "number", description: "The new monthly budget you are asking for, in USD" },
+        reason: { type: "string" },
+        task: { type: "string", description: "Identifier of the related task (optional)" },
+      },
+      required: ["toUsd", "reason"],
+    },
+    run: async ({ toUsd, reason, task }) => {
+      const a = await api("POST", "/approvals/budget", { toUsd, reason, taskId: task ?? null });
+      return { approvalId: a.id, status: a.status, title: a.title };
+    },
+  },
+  {
+    name: "request_approval",
+    description:
+      "Ask the board to approve a decision before you act on it: anything risky, irreversible, costly or public. Then set the task to blocked and stop.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "The decision, e.g. 'Spend $2,000 on LinkedIn ads in January'" },
+        details: { type: "string", description: "Options, your recommendation and why" },
+        task: { type: "string", description: "Identifier of the related task" },
+      },
+      required: ["title", "details"],
+    },
+    run: async ({ title, details, task }) => {
+      const a = await api("POST", "/approvals/decision", { title, details, taskId: task ?? null });
+      return { approvalId: a.id, status: a.status, title: a.title };
+    },
+  },
 ];
 
 function send(msg) {

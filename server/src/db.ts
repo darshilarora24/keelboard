@@ -132,6 +132,31 @@ const MIGRATIONS: string[] = [
     INSERT INTO memories_fts(rowid, title, content, tags) VALUES (new.rowid, new.title, new.content, new.tags);
   END;
   `,
+  // 3: monthly budgets, pause reasons and board approvals
+  `
+  ALTER TABLE companies ADD COLUMN budget_monthly_usd REAL;
+  ALTER TABLE agents ADD COLUMN budget_monthly_usd REAL;
+  ALTER TABLE agents ADD COLUMN paused_reason TEXT;
+  UPDATE agents SET paused_reason = 'board' WHERE status = 'paused';
+
+  CREATE TABLE approvals (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    title TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    requested_by_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+    run_id TEXT,
+    task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    decision_note TEXT,
+    result TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+  CREATE INDEX approvals_company ON approvals(company_id, status, created_at);
+  `,
 ];
 
 export function openDb(file: string): Db {

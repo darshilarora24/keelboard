@@ -45,6 +45,14 @@ describe("Claude Code arguments", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("caps spend at what is left of the budget", () => {
+    expect(buildClaudeArgs({ ...ctx, maxBudgetUsd: 1.23456 } as unknown as RunContext, "m.json", 5).slice(-2)).toEqual([
+      "--max-budget-usd",
+      "1.2346",
+    ]);
+    expect(buildClaudeArgs({ ...ctx, maxBudgetUsd: null } as unknown as RunContext, "m.json", 5)).not.toContain("--max-budget-usd");
+  });
+
   it("passes a per-agent model", () => {
     const args = buildClaudeArgs({ ...ctx, agent: { model: "sonnet" } } as unknown as RunContext, "m.json", 5);
     expect(args.slice(-2)).toEqual(["--model", "sonnet"]);
@@ -85,11 +93,19 @@ describe("stream-json parsing", () => {
       ["result", "success · 3 turns · $0.0123"],
       ["stdout", "not json"],
     ]);
-    expect(final).toEqual({ result: "All done", costUsd: 0.0123, isError: false });
+    expect(final).toEqual({ result: "All done", costUsd: 0.0123, isError: false, subtype: "success" });
   });
 
   it("flags an error result", () => {
     const final = handleStreamLine(JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true }), () => {});
     expect(final?.isError).toBe(true);
+  });
+
+  it("recognises a run that hit its budget cap", () => {
+    const final = handleStreamLine(
+      JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 0.017 }),
+      () => {},
+    );
+    expect(final).toMatchObject({ isError: true, subtype: "error_max_budget_usd", costUsd: 0.017 });
   });
 });

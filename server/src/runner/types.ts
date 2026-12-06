@@ -14,6 +14,8 @@ export interface RunContext {
   workspaceDir: string;
   /** Scratch folder for this run, deleted afterwards. */
   runDir: string;
+  /** Most this run may spend in USD (what is left of the budgets), or null for no cap. */
+  maxBudgetUsd: number | null;
 }
 
 export interface RunOutcome {

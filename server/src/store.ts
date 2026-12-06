@@ -1,6 +1,7 @@
 import type {
   ActivityEntry,
   Agent,
+  Approval,
   Comment,
   Company,
   CreateAgentInput,
@@ -30,7 +31,10 @@ type Row = Record<string, unknown>;
 export type DomainEvent =
   | { type: "task.assigned"; task: Task; actor: Actor }
   | { type: "task.status_changed"; task: Task; from: TaskStatus; actor: Actor }
-  | { type: "comment.created"; comment: Comment; task: Task; actor: Actor };
+  | { type: "comment.created"; comment: Comment; task: Task; actor: Actor }
+  | { type: "budget.changed"; companyId: string; actor: Actor }
+  | { type: "agent.resumed"; agent: Agent; actor: Actor }
+  | { type: "approval.decided"; approval: Approval };
 
 const str = (v: unknown) => (v == null ? null : String(v));
 
@@ -40,6 +44,7 @@ function toCompany(r: Row): Company {
     name: String(r.name),
     prefix: String(r.prefix),
     mission: String(r.mission),
+    budgetMonthlyUsd: r.budget_monthly_usd == null ? null : Number(r.budget_monthly_usd),
     createdAt: String(r.created_at),
   };
 }
@@ -54,6 +59,8 @@ function toAgent(r: Row): Agent {
     instructions: String(r.instructions),
     model: String(r.model),
     status: r.status as Agent["status"],
+    pausedReason: (r.paused_reason ?? null) as Agent["pausedReason"],
+    budgetMonthlyUsd: r.budget_monthly_usd == null ? null : Number(r.budget_monthly_usd),
     createdAt: String(r.created_at),
   };
 }
@@ -149,6 +156,11 @@ export class Store {
     for (const e of events) for (const l of this.listeners) l(e);
   }
 
+  /** Lets modules built on the store (approvals) raise events the orchestrator reacts to. */
+  emitDomainEvent(event: DomainEvent): void {
+    this.emit([event]);
+  }
+
   // ---------------------------------------------------------------- activity
 
   logActivity(
@@ -223,6 +235,7 @@ export class Store {
       name: input.name,
       prefix: input.prefix ?? derivePrefix(input.name),
       mission: input.mission ?? "",
+      budgetMonthlyUsd: null,
       createdAt: nowIso(),
     };
     transaction(this.db, () => {
@@ -234,13 +247,23 @@ export class Store {
     return company;
   }
 
-  updateCompany(id: string, patch: { name?: string; mission?: string }, actor: Actor): Company {
+  updateCompany(
+    id: string,
+    patch: { name?: string; mission?: string; budgetMonthlyUsd?: number | null },
+    actor: Actor,
+  ): Company {
     const current = this.getCompany(id);
     const next = { ...current, ...patch };
     transaction(this.db, () => {
-      this.db.prepare(`UPDATE companies SET name = ?, mission = ? WHERE id = ?`).run(next.name, next.mission, id);
+      this.db
+        .prepare(`UPDATE companies SET name = ?, mission = ?, budget_monthly_usd = ? WHERE id = ?`)
+        .run(next.name, next.mission, next.budgetMonthlyUsd, id);
       this.logActivity(id, actor, "company.updated", "company", id, patch);
     });
+    this.bus.publish(id, { type: "company.changed" });
+    if (patch.budgetMonthlyUsd !== undefined && patch.budgetMonthlyUsd !== current.budgetMonthlyUsd) {
+      this.emit([{ type: "budget.changed", companyId: id, actor }]);
+    }
     return next;
   }
 
@@ -286,13 +309,15 @@ export class Store {
       instructions: input.instructions ?? "",
       model: input.model ?? "",
       status: "active",
+      pausedReason: null,
+      budgetMonthlyUsd: input.budgetMonthlyUsd ?? null,
       createdAt: nowIso(),
     };
     transaction(this.db, () => {
       this.db
         .prepare(
-          `INSERT INTO agents (id, company_id, name, title, reports_to, instructions, model, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO agents (id, company_id, name, title, reports_to, instructions, model, status, budget_monthly_usd, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           agent.id,
@@ -303,6 +328,7 @@ export class Store {
           agent.instructions,
           agent.model,
           agent.status,
+          agent.budgetMonthlyUsd,
           agent.createdAt,
         );
       this.logActivity(companyId, actor, "agent.created", "agent", agent.id, {
@@ -341,7 +367,7 @@ export class Store {
         const reportsTo = a.reportsTo ? (idByKey.get(a.reportsTo) ?? a.reportsTo) : null;
         const agent = this.createAgent(
           companyId,
-          { name: a.name, title: a.title, reportsTo, instructions: a.instructions, model: a.model },
+          { name: a.name, title: a.title, reportsTo, instructions: a.instructions, model: a.model, budgetMonthlyUsd: null },
           actor,
         );
         idByKey.set(a.key, agent.id);
@@ -350,19 +376,46 @@ export class Store {
     );
   }
 
-  updateAgent(companyId: string, agentId: string, patch: Partial<Agent>, actor: Actor): Agent {
+  /**
+   * Changes an agent. Pausing records why (the board, unless the caller passes a budget reason); resuming clears it.
+   */
+  updateAgent(
+    companyId: string,
+    agentId: string,
+    patch: Partial<Omit<Agent, "id" | "companyId" | "createdAt">>,
+    actor: Actor,
+  ): Agent {
     const current = this.getAgent(companyId, agentId);
     if (patch.reportsTo !== undefined) this.assertValidManager(companyId, agentId, patch.reportsTo);
     const next: Agent = { ...current, ...patch, id: current.id, companyId };
+    if (patch.status === "active") next.pausedReason = null;
+    if (patch.status === "paused") next.pausedReason = patch.pausedReason ?? (current.status === "paused" ? current.pausedReason : "board");
     transaction(this.db, () => {
       this.db
         .prepare(
-          `UPDATE agents SET name = ?, title = ?, reports_to = ?, instructions = ?, model = ?, status = ? WHERE id = ?`,
+          `UPDATE agents SET name = ?, title = ?, reports_to = ?, instructions = ?, model = ?, status = ?, paused_reason = ?,
+             budget_monthly_usd = ? WHERE id = ?`,
         )
-        .run(next.name, next.title, next.reportsTo, next.instructions, next.model, next.status, agentId);
+        .run(
+          next.name,
+          next.title,
+          next.reportsTo,
+          next.instructions,
+          next.model,
+          next.status,
+          next.pausedReason,
+          next.budgetMonthlyUsd,
+          agentId,
+        );
       this.logActivity(companyId, actor, "agent.updated", "agent", agentId, patch as Record<string, unknown>);
     });
     this.bus.publish(companyId, { type: "agent.changed", agentId });
+    const events: DomainEvent[] = [];
+    if (current.status === "paused" && next.status === "active") events.push({ type: "agent.resumed", agent: next, actor });
+    if (patch.budgetMonthlyUsd !== undefined && patch.budgetMonthlyUsd !== current.budgetMonthlyUsd) {
+      events.push({ type: "budget.changed", companyId, actor });
+    }
+    this.emit(events);
     return next;
   }
 

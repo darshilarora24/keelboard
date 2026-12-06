@@ -68,7 +68,7 @@ describe("the agent MCP server", () => {
     await kb.orchestrator.idle();
 
     expect(seen.serverName).toBe("keelboard");
-    expect(seen.tools).toEqual(["whoami", "list_agents", "list_tasks", "get_task", "create_subtask", "add_comment", "update_task", "remember", "recall"]);
+    expect(seen.tools).toEqual(["whoami", "list_agents", "list_tasks", "get_task", "create_subtask", "add_comment", "update_task", "remember", "recall", "request_hire", "request_budget_increase", "request_approval"]);
     expect(seen.whoami.agent.id).toBe(ceo.id);
     expect(seen.sub1).toMatchObject({ identifier: "AR-2", assigneeAgentId: cd.id });
     expect(seen.sub2).toMatchObject({ identifier: "AR-3", assigneeAgentId: cmo.id });

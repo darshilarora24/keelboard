@@ -1,4 +1,4 @@
-import type { Agent, Company, Memory, TaskDetail } from "@keelboard/shared";
+import type { Agent, Approval, BudgetLine, Company, Memory, TaskDetail } from "@keelboard/shared";
 import type { Store } from "../store.js";
 
 export interface PromptInput {
@@ -10,6 +10,10 @@ export interface PromptInput {
   openTasks: TaskDetail[];
   /** Pinned and relevant company memory for this run. */
   memories: Memory[];
+  /** This agent's monthly budget. */
+  budget: BudgetLine;
+  /** This agent's pending requests and those decided in the last day. */
+  approvals: Approval[];
 }
 
 const name = (agents: Agent[], id: string | null) => {
@@ -53,6 +57,15 @@ export function buildSystemPrompt(input: PromptInput): string {
     "- When you settle a lasting fact or decision that colleagues or future runs should reuse (audience, brand choices,",
     "  pricing, constraints, naming), save it with remember: one fact per entry, a clear title and a few tags. Do not",
     "  save task status, greetings or drafts.",
+    "",
+    "Board approval:",
+    "- Some things need the board's sign-off. If the work needs a role nobody in the company has, use request_hire",
+    "  (the new agent reports to you unless you say otherwise). If your monthly budget is too small for the work, use",
+    "  request_budget_increase. Before anything risky, irreversible or costly (spending money, publishing or sending",
+    "  anything outside the company, commitments to customers), use request_approval with the decision and your",
+    "  recommendation.",
+    "- After requesting, set the related task to blocked, say on the task what you are waiting for, and stop. You are",
+    "  woken with the board's answer. Never act as if a pending request was approved.",
     agent.instructions ? `\nYour own instructions:\n${agent.instructions}` : "",
   ];
   return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
@@ -83,6 +96,20 @@ function renderTask(t: TaskDetail, agents: Agent[], heading: string): string {
 export function buildRunPrompt(input: PromptInput, store: Store): string {
   const { agents, focus, openTasks, reason } = input;
   const parts = [`You were woken because: ${reason}.`, ""];
+  const b = input.budget;
+  parts.push(
+    b.budgetUsd == null
+      ? `Budget: no monthly cap for you. Spent this month: $${b.spentUsd.toFixed(2)}.`
+      : `Budget: $${(b.remainingUsd ?? 0).toFixed(2)} left of your $${b.budgetUsd.toFixed(2)} monthly budget. Work efficiently; if it is not enough, ask with request_budget_increase.`,
+    "",
+  );
+  if (input.approvals.length) {
+    parts.push("## Your requests to the board");
+    for (const a of input.approvals) {
+      parts.push(`- [${a.status}] ${a.title}${a.decisionNote ? ` — board note: ${a.decisionNote}` : ""}`);
+    }
+    parts.push("");
+  }
   if (input.memories.length) {
     parts.push("## Company memory (shared facts and decisions)");
     for (const m of input.memories) {

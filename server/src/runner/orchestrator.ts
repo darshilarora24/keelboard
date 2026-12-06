@@ -3,7 +3,9 @@ import path from "node:path";
 import type { Run, RunStatus } from "@keelboard/shared";
 import { TERMINAL_TASK_STATUSES } from "@keelboard/shared";
 import { SYSTEM } from "../actor.js";
+import type { Approvals } from "../approvals.js";
 import type { TokenSigner } from "../auth.js";
+import { type Budgets, budgetLine } from "../budget.js";
 import { conflict } from "../errors.js";
 import { newId, nowIso } from "../ids.js";
 import type { MemoryStore } from "../memory.js";
@@ -25,6 +27,10 @@ export interface OrchestratorOptions {
  *  - a task is assigned to an agent by someone other than that agent
  *  - every sub-task of a task is finished, which wakes the parent's assignee
  *  - the board comments on a task assigned to an agent
+ *  - the board decides an approval the agent asked for
+ *  - a paused agent with open tasks is resumed
+ * Budgets: a run starts only if the agent and the company have budget left, and Claude Code is capped at what is
+ * left. When a budget runs out, the agent (or every agent in the company) is paused automatically.
  */
 export class Orchestrator {
   private active = new Map<string, AbortController>();
@@ -34,6 +40,8 @@ export class Orchestrator {
   constructor(
     private readonly store: Store,
     private readonly memory: MemoryStore,
+    private readonly budgets: Budgets,
+    private readonly approvals: Approvals,
     private readonly signer: TokenSigner,
     private readonly executor: RunExecutor,
     private readonly opts: OrchestratorOptions,
@@ -73,6 +81,24 @@ export class Orchestrator {
   }
 
   private onDomainEvent(e: DomainEvent): void {
+    if (e.type === "approval.decided") {
+      const a = e.approval;
+      if (a.requestedByAgentId) {
+        this.wake(a.companyId, a.requestedByAgentId, a.taskId, `the board ${a.status} your request "${a.title}"`);
+      }
+      return;
+    }
+    if (e.type === "budget.changed") {
+      this.resumeWithinBudget(e.companyId);
+      return;
+    }
+    if (e.type === "agent.resumed") {
+      const open = this.store
+        .listTasks(e.agent.companyId, { assigneeAgentId: e.agent.id })
+        .find((t) => !TERMINAL_TASK_STATUSES.includes(t.status));
+      if (open) this.wake(e.agent.companyId, e.agent.id, open.id, "you were resumed and have open work");
+      return;
+    }
     const self = (agentId: string | null) => e.actor.type === "agent" && e.actor.agentId === agentId;
     if (e.type === "task.assigned") {
       const { task } = e;
@@ -94,6 +120,52 @@ export class Orchestrator {
       const { task } = e;
       if (e.actor.type === "board" && task.assigneeAgentId && !TERMINAL_TASK_STATUSES.includes(task.status)) {
         this.wake(task.companyId, task.assigneeAgentId, task.id, `the board commented on ${task.identifier}`);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- budgets
+
+  /** Pauses one agent, or all of a company's agents, because a budget ran out. Stops their work. */
+  private enforceBudget(companyId: string, agentId: string, scope: "agent" | "company"): void {
+    const targets =
+      scope === "agent"
+        ? [this.store.getAgent(companyId, agentId)]
+        : this.store.listAgents(companyId).filter((a) => a.status === "active" || a.id === agentId);
+    const reason = scope === "agent" ? "agent_budget" : "company_budget";
+    const paused: string[] = [];
+    for (const agent of targets) {
+      if (agent.status === "active") {
+        this.store.updateAgent(companyId, agent.id, { status: "paused", pausedReason: reason }, SYSTEM);
+        paused.push(agent.id);
+      }
+      // Cancel waiting work and stop runs in flight for every paused agent.
+      const runs = this.store.db
+        .prepare(`SELECT id, status FROM runs WHERE agent_id = ? AND status IN ('queued', 'running')`)
+        .all(agent.id) as Array<{ id: string; status: string }>;
+      for (const r of runs) {
+        if (r.status === "queued") this.finish(r.id, "cancelled", { exitCode: null, error: "budget used up" });
+        else this.active.get(r.id)?.abort();
+      }
+    }
+    // A stopped run reports its cost later and re-checks; log only when this call actually paused someone.
+    if (paused.length) {
+      this.store.logSystemActivity(companyId, "budget.exhausted", scope, scope === "agent" ? agentId : companyId, {
+        scope,
+        agentId: scope === "agent" ? agentId : null,
+        paused,
+      });
+    }
+  }
+
+  /** After a budget is raised or removed, resumes agents that were paused only because a budget ran out. */
+  private resumeWithinBudget(companyId: string): void {
+    for (const agent of this.store.listAgents(companyId)) {
+      if (agent.status !== "paused" || (agent.pausedReason !== "agent_budget" && agent.pausedReason !== "company_budget")) {
+        continue;
+      }
+      if (this.budgets.check(companyId, agent.id).ok) {
+        this.store.updateAgent(companyId, agent.id, { status: "active" }, SYSTEM);
       }
     }
   }
@@ -173,6 +245,16 @@ export class Orchestrator {
   }
 
   private begin(companyId: string, runId: string): void {
+    const queued = this.store.getRun(companyId, runId);
+    const check = this.budgets.check(companyId, queued.agentId);
+    if (!check.ok) {
+      this.finish(runId, "cancelled", {
+        exitCode: null,
+        error: check.scope === "company" ? "the company's monthly budget is used up" : "this agent's monthly budget is used up",
+      });
+      this.enforceBudget(companyId, queued.agentId, check.scope);
+      return;
+    }
     const startedAt = nowIso();
     this.store.db.prepare(`UPDATE runs SET status = 'running', started_at = ? WHERE id = ?`).run(startedAt, runId);
     const controller = new AbortController();
@@ -180,12 +262,12 @@ export class Orchestrator {
     const run = this.store.getRun(companyId, runId);
     this.publishRun(run);
     this.store.logSystemActivity(companyId, "run.started", "run", runId, { agentId: run.agentId, taskId: run.taskId });
-    void this.execute(run, controller).catch((err) => {
+    void this.execute(run, controller, check.capUsd).catch((err) => {
       this.finish(runId, "failed", { exitCode: null, error: `runner error: ${(err as Error).message}` });
     });
   }
 
-  private async execute(run: Run, controller: AbortController): Promise<void> {
+  private async execute(run: Run, controller: AbortController, capUsd: number | null): Promise<void> {
     const { store } = this;
     const company = store.getCompany(run.companyId);
     const agent = store.getAgent(run.companyId, run.agentId);
@@ -204,7 +286,12 @@ export class Orchestrator {
 
     const about = [focus?.title, focus?.description, focus?.parent?.title, agent.title].filter(Boolean).join(" ");
     const memories = this.memory.forPrompt(company.id, about);
-    const promptInput = { company, agent, agents, reason: run.reason, focus, openTasks, memories };
+    const budget = budgetLine(agent.budgetMonthlyUsd, this.budgets.spent(company.id, agent.id));
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const approvals = this.approvals
+      .list(company.id, { agentId: agent.id })
+      .filter((a) => a.status === "pending" || (a.decidedAt && Date.parse(a.decidedAt) > dayAgo));
+    const promptInput = { company, agent, agents, reason: run.reason, focus, openTasks, memories, budget, approvals };
     const workspaceDir = path.join(this.opts.home, "workspaces", agent.id);
     const runDir = path.join(this.opts.home, "runs", run.id);
     fs.mkdirSync(workspaceDir, { recursive: true });
@@ -229,6 +316,7 @@ export class Orchestrator {
           prompt: buildRunPrompt(promptInput, store),
           workspaceDir,
           runDir,
+          maxBudgetUsd: capUsd,
         },
         { emit: (kind, text) => this.emitEvent(run, kind, text), signal: controller.signal },
       );
@@ -282,8 +370,16 @@ export class Orchestrator {
         error: run.error,
       });
       this.publishRun(run);
+      if (run.costUsd != null && run.costUsd > 0) this.afterSpend(run.companyId, run.agentId);
     }
     this.schedule();
+  }
+
+  /** Called when a run's cost is recorded: warns near a budget and pauses when one is used up. */
+  private afterSpend(companyId: string, agentId: string): void {
+    this.budgets.warnIfNeeded(companyId, agentId);
+    const check = this.budgets.check(companyId, agentId);
+    if (!check.ok) this.enforceBudget(companyId, agentId, check.scope);
   }
 
   private publishRun(run: Run): void {

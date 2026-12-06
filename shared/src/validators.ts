@@ -15,7 +15,13 @@ export const createCompanySchema = z.object({
 });
 export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
 
-export const updateCompanySchema = createCompanySchema.pick({ name: true, mission: true }).partial();
+/** A monthly budget in USD; null removes the cap. */
+export const budgetSchema = z.number().finite().min(0).max(1_000_000).nullable();
+
+export const updateCompanySchema = createCompanySchema
+  .pick({ name: true, mission: true })
+  .extend({ budgetMonthlyUsd: budgetSchema })
+  .partial();
 
 export const createAgentSchema = z.object({
   name: trimmed(80).min(1),
@@ -23,6 +29,7 @@ export const createAgentSchema = z.object({
   reportsTo: z.string().min(1).nullable().default(null),
   instructions: trimmed(8000).default(""),
   model: trimmed(80).default(""),
+  budgetMonthlyUsd: budgetSchema.default(null),
 });
 export type CreateAgentInput = z.infer<typeof createAgentSchema>;
 
@@ -34,6 +41,7 @@ export const updateAgentSchema = z
     instructions: trimmed(8000),
     model: trimmed(80),
     status: z.enum(AGENT_STATUSES),
+    budgetMonthlyUsd: budgetSchema,
   })
   .partial();
 
@@ -113,4 +121,34 @@ export const orgDesignSchema = z.object({
   mission: trimmed(4000).default(""),
   rationale: trimmed(4000).default(""),
   agents: hireTeamSchema.shape.agents,
+});
+
+const taskRef = z.string().trim().min(1).nullable().default(null);
+
+export const requestHireSchema = z.object({
+  name: trimmed(80).min(1),
+  title: trimmed(120).min(1),
+  /** Agent id of the new hire's manager; defaults to the requesting agent. */
+  reportsTo: z.string().min(1).nullable().optional(),
+  instructions: trimmed(8000).default(""),
+  model: trimmed(80).default(""),
+  budgetMonthlyUsd: budgetSchema.default(null),
+  reason: trimmed(4000).min(1),
+  taskId: taskRef,
+});
+
+export const requestBudgetSchema = z.object({
+  toUsd: z.number().finite().positive().max(1_000_000),
+  reason: trimmed(4000).min(1),
+  taskId: taskRef,
+});
+
+export const requestDecisionSchema = z.object({
+  title: trimmed(200).min(1),
+  details: trimmed(20000).min(1),
+  taskId: taskRef,
+});
+
+export const decideApprovalSchema = z.object({
+  note: trimmed(4000).default(""),
 });

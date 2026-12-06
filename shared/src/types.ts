@@ -17,8 +17,13 @@ export interface Company {
   name: string;
   prefix: string;
   mission: string;
+  /** Monthly spending cap for the whole company in USD, or null for no cap. */
+  budgetMonthlyUsd: number | null;
   createdAt: string;
 }
+
+/** Why an agent is paused: by the board, or automatically when a budget ran out. */
+export type PauseReason = "board" | "agent_budget" | "company_budget";
 
 export interface Agent {
   id: string;
@@ -29,6 +34,9 @@ export interface Agent {
   instructions: string;
   model: string;
   status: AgentStatus;
+  pausedReason: PauseReason | null;
+  /** Monthly spending cap for this agent in USD, or null for no cap. */
+  budgetMonthlyUsd: number | null;
   createdAt: string;
 }
 
@@ -180,6 +188,60 @@ export interface OrgDesign {
   agents: OrgDesignAgent[];
 }
 
+export interface BudgetLine {
+  budgetUsd: number | null;
+  spentUsd: number;
+  /** null when there is no cap */
+  remainingUsd: number | null;
+  /** spent / budget, null when there is no cap */
+  usedRatio: number | null;
+}
+
+export interface BudgetStatus {
+  /** First instant of the current budget month (UTC). */
+  monthStart: string;
+  company: BudgetLine;
+  agents: Array<BudgetLine & { agentId: string; status: AgentStatus; pausedReason: PauseReason | null }>;
+}
+
+export const APPROVAL_KINDS = ["hire", "budget", "decision"] as const;
+export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
+export const APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+export interface HirePayload {
+  name: string;
+  title: string;
+  reportsTo: string | null;
+  instructions: string;
+  model: string;
+  budgetMonthlyUsd: number | null;
+}
+
+export interface BudgetPayload {
+  agentId: string;
+  fromUsd: number | null;
+  toUsd: number;
+}
+
+export interface Approval {
+  id: string;
+  companyId: string;
+  kind: ApprovalKind;
+  status: ApprovalStatus;
+  title: string;
+  details: string;
+  payload: HirePayload | BudgetPayload | Record<string, never>;
+  requestedByAgentId: string | null;
+  runId: string | null;
+  taskId: string | null;
+  decisionNote: string | null;
+  /** What approving did, e.g. the id of the agent that was hired. */
+  result: Record<string, unknown> | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
 /** Events pushed over the company server-sent-events stream. */
 export type StreamEvent =
   | { type: "task.changed"; taskId: string }
@@ -188,4 +250,6 @@ export type StreamEvent =
   | { type: "run.changed"; runId: string; agentId: string; status: RunStatus }
   | { type: "run.event"; runId: string; event: RunEvent }
   | { type: "activity.added"; activityId: string }
-  | { type: "memory.changed"; memoryId: string };
+  | { type: "memory.changed"; memoryId: string }
+  | { type: "approval.changed"; approvalId: string }
+  | { type: "company.changed" };
