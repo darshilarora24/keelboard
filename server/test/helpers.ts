@@ -2,7 +2,9 @@ import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import type { OrgDesign } from "@keelboard/shared";
 import { TokenSigner } from "../src/auth.js";
+import type { OrgDesigner } from "../src/designer.js";
 import { createKeelboard } from "../src/keelboard.js";
 import type { RunContext, RunExecutor, RunHooks, RunOutcome } from "../src/runner/types.js";
 
@@ -42,12 +44,39 @@ export class ScriptedExecutor implements RunExecutor {
   }
 }
 
-export async function startTestServer(executor: RunExecutor, opts: { maxConcurrentRuns?: number } = {}) {
+/** Designer that returns a fixed draft (or throws), recording what it was asked. */
+export class FakeDesigner implements OrgDesigner {
+  readonly requests: Array<{ description: string; size: string }> = [];
+  constructor(private readonly result: OrgDesign | Error = SAMPLE_DESIGN) {}
+  async design(description: string, size: "small" | "medium" | "large") {
+    this.requests.push({ description, size });
+    if (this.result instanceof Error) throw this.result;
+    return this.result;
+  }
+}
+
+export const SAMPLE_DESIGN: OrgDesign = {
+  companyName: "Tidewater Coffee",
+  mission: "Roast and ship single-origin coffee to subscribers.",
+  rationale: "A founder-led team with sourcing, brand and growth.",
+  agents: [
+    { key: "ceo", name: "Nora", title: "CEO", reportsTo: null, instructions: "Lead and delegate.", model: "" },
+    { key: "growth", name: "Ivan", title: "Head of Growth", reportsTo: "ceo", instructions: "Own subscribers.", model: "" },
+    { key: "content", name: "Lena", title: "Content Lead", reportsTo: "growth", instructions: "Write the stories.", model: "" },
+    { key: "sourcing", name: "Omar", title: "Sourcing Lead", reportsTo: "ceo", instructions: "Find the beans.", model: "" },
+  ],
+};
+
+export async function startTestServer(
+  executor: RunExecutor,
+  opts: { maxConcurrentRuns?: number; designer?: OrgDesigner } = {},
+) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "keelboard-test-"));
   const kb = createKeelboard({
     home,
     dbFile: ":memory:",
     executor,
+    designer: opts.designer ?? new FakeDesigner(),
     signer: TokenSigner.ephemeral(),
     maxConcurrentRuns: opts.maxConcurrentRuns ?? 3,
   });
