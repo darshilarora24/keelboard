@@ -80,4 +80,43 @@ describe("the agent MCP server", () => {
     const parent = (await request.get(`/api/companies/${company.id}/tasks/AR-1`).expect(200)).body;
     expect(parent.comments).toMatchObject([{ body: "Delegated.", authorAgentId: ceo.id }]);
   });
+
+  it("lets an agent ask the board through the request tools", async () => {
+    const seen: Record<string, any> = {};
+    const executor = new ScriptedExecutor({
+      CMO: async (ctx) => {
+        const mcp = startMcp(ctx);
+        try {
+          await mcp.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
+          seen.hire = (
+            await mcp.tool("request_hire", {
+              name: "Sol",
+              title: "SEO Specialist",
+              instructions: "Own search.",
+              reason: "Nobody owns search.",
+              monthlyBudgetUsd: 3,
+              task: "AR-1",
+            })
+          ).data;
+          seen.budget = (await mcp.tool("request_budget_increase", { toUsd: 10, reason: "Launch month." })).data;
+          seen.decision = (await mcp.tool("request_approval", { title: "Rebrand", details: "New logo." })).data;
+        } finally {
+          mcp.close();
+        }
+      },
+    });
+    kb = await startTestServer(executor);
+    const request = supertest.agent(kb.app);
+    const { company, cmo } = await seedCompany(request);
+    await request.post(`/api/companies/${company.id}/tasks`).send({ title: "Grow", assigneeAgentId: cmo.id }).expect(201);
+    await kb.orchestrator.idle();
+
+    expect(seen.hire).toMatchObject({ status: "pending", title: "Hire Sol as SEO Specialist" });
+    expect(seen.budget).toMatchObject({ status: "pending" });
+    expect(seen.decision).toMatchObject({ status: "pending", title: "Rebrand" });
+    const list = (await request.get(`/api/companies/${company.id}/approvals`).expect(200)).body;
+    const hire = list.find((a: { kind: string }) => a.kind === "hire");
+    expect(hire.payload).toMatchObject({ reportsTo: cmo.id, budgetMonthlyUsd: 3 });
+    expect(hire.taskId).not.toBeNull();
+  });
 });

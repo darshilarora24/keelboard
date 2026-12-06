@@ -194,12 +194,14 @@ const tools = [
         instructions: { type: "string", description: "What the new agent owns and how it should work" },
         reason: { type: "string", description: "Why the company needs this role now" },
         reportsTo: { type: "string", description: "Manager's agent id, name or title (default: you)" },
+        monthlyBudgetUsd: { type: "number", description: "Monthly spending cap for the new agent in USD (optional)" },
         task: { type: "string", description: "Identifier of the related task (optional)" },
       },
       required: ["name", "title", "instructions", "reason"],
     },
-    run: async ({ name, title, instructions, reason, reportsTo, task }) => {
+    run: async ({ name, title, instructions, reason, reportsTo, monthlyBudgetUsd, task }) => {
       const body = { name, title, instructions, reason, taskId: task ?? null };
+      if (typeof monthlyBudgetUsd === "number") body.budgetMonthlyUsd = monthlyBudgetUsd;
       if (reportsTo) body.reportsTo = await resolveAgent(reportsTo);
       const a = await api("POST", "/approvals/hire", body);
       return { approvalId: a.id, status: a.status, title: a.title };
