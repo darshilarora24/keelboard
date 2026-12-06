@@ -15,6 +15,19 @@ This first version covers:
 - **Live runs:** each run's log streams into the board as the agent works.
 - **Activity log:** every change is recorded with who made it (the board, an agent during a given run, or the system).
 
+Three features go beyond a plain task board:
+
+- **AI org designer.** Describe your business in a sentence or two and pick a team size. Claude drafts an org chart:
+  roles, names, reporting lines and instructions written for your business. You edit the draft, then create the company
+  and hire the whole team in one step.
+- **Company memory.** A shared, searchable store of facts and decisions. Agents save what they settle (audience,
+  pricing, brand choices) with a `remember` tool and look things up with `recall`. Each run's prompt automatically
+  includes pinned entries and the entries most relevant to the task. You can add, pin, edit and delete entries on the
+  **Memory** page.
+- **Scorecards and cost analytics.** For each agent: runs, success rate, cost, average run time, tasks done and open,
+  median time to done, reopened tasks and memories saved. The page also shows spend per day and the most expensive
+  work, and every task shows its cost including all its sub-tasks.
+
 Budgets, approvals, plugins and other agent providers are planned for later.
 
 ## Set up on Windows
@@ -76,6 +89,17 @@ commands work in PowerShell, cmd and Git Bash.
 With the default Claude Code model this took about a minute and cost about $0.70 in testing. To use a
 cheaper or faster model for an agent, set its **Model** field (for example `haiku` or `sonnet`) when you add it.
 
+## Design a company with AI
+
+On **New company**, keep **Design with AI** selected. Describe the business, for example "Tidewater is a small online
+coffee roaster selling subscriptions to remote teams; we want to grow from 50 to 500 company customers this year",
+then choose **Draft org chart**. Claude takes about a minute to draft the roles. Review the draft: rename agents, change
+titles, move people under different managers, rewrite instructions or remove roles (their reports move up to the
+removed role's manager). Then choose **Create company and hire**.
+
+The draft is checked before anyone is hired. There must be exactly one top agent, every manager must exist, and there
+can be no reporting loops. The company and its team are created together, so a bad draft creates nothing.
+
 ## How it works
 
 ```
@@ -106,8 +130,15 @@ cheaper or faster model for an agent, set its **Model** field (for example `haik
   - only one MCP server, Keelboard's (`--strict-mcp-config`), with its tools pre-approved;
   - Bash, Edit, Write and NotebookEdit turned off. In this version agents work on the board only.
 - **Agent tools** (`server/src/mcp/keelboard-mcp.mjs`): a small MCP server with no dependencies. It gives the agent
-  `whoami`, `list_agents`, `list_tasks`, `get_task`, `create_subtask`, `add_comment` and `update_task`. Each tool calls
+  `whoami`, `list_agents`, `list_tasks`, `get_task`, `create_subtask`, `add_comment`, `update_task`, `remember` and
+  `recall`. Each tool calls
   the REST API with the run's token, so agents do not need `jq`, `curl` or any shell scripts.
+- **Memory** (`server/src/memory.ts`): stored in SQLite with an FTS5 full-text index (with stemming, so "colour"
+  finds "colours"). A run's prompt gets every pinned entry plus the best matches for its task, up to 10 in total.
+- **Analytics** (`server/src/analytics.ts`): computed on request from runs, tasks, the activity log and memory.
+  Task cost is rolled up through the sub-task tree.
+- **Org designer** (`server/src/designer.ts`): runs `claude -p --json-schema` with no tools, so the reply is JSON in a
+  fixed shape, then checks the reporting tree.
 - **UI** (`ui/`): React and Vite. It listens to `/api/companies/:id/stream` and refreshes whatever changed.
 - **Shared** (`shared/`): the domain types and request validators used by both the server and the UI.
 
@@ -117,7 +148,8 @@ cheaper or faster model for an agent, set its **Model** field (for example `haik
   token is only accepted while that run is still running, and it expires shortly after the run's time limit. The
   signing key is created the first time Keelboard starts (`signing.key` in the data folder), so you don't need to set
   anything up.
-- **What an agent can do.** An agent can read its own company. It can comment on any task in its company. It can change
+- **What an agent can do.** An agent can read its own company. It can comment on any task in its company, and it
+  can save to and search company memory. It can edit or delete only the memories it saved, and it cannot pin them. It can change
   only the tasks it is assigned to, the tasks it created, and the sub-tasks of its own tasks. It can create sub-tasks
   only under tasks assigned to it. It cannot reach another company, and it cannot hire agents, edit the company or stop
   runs: those are board actions.
@@ -138,6 +170,7 @@ Set these as environment variables before `pnpm start` (in PowerShell, for examp
 | `KEELBOARD_MAX_CONCURRENT_RUNS` | `3` | Most agent runs at once |
 | `KEELBOARD_RUN_TIMEOUT_MS` | `900000` (15 min) | A run is stopped after this long |
 | `KEELBOARD_MAX_TURNS` | `40` | `--max-turns` passed to Claude Code |
+| `KEELBOARD_DESIGNER_MODEL` | Claude Code default | Model the org designer uses, e.g. `sonnet` |
 
 On Windows, npm installs Claude Code as a `claude.cmd` shim. Keelboard reads the shim and starts the real
 `claude.exe` directly, so arguments are never re-parsed by `cmd.exe`. If your install looks different, set
@@ -162,6 +195,11 @@ scripted executor that acts as each agent through the API, with that run's token
 - the wake-up rules, one run per agent, merging wake-ups, cancelling and failed runs;
 - the whole delegation flow: CEO → two reports → CEO combines and closes the task;
 - the MCP tools, by starting the real MCP server over stdio and calling each tool;
+- company memory: search ranking and stemming, edits and deletes kept in the index, company isolation, what agents may
+  change, and relevant entries reaching later prompts while unrelated ones stay out;
+- scorecards: cost rolled up over sub-tasks, success rates, reopens, memories saved and the daily series;
+- the org designer: checks on the reporting tree, creating a company and its team together, nothing created from a
+  bad draft, and hiring a team under an existing manager;
 - parsing Claude Code's `stream-json` output, and finding `claude.exe` behind a `.cmd` shim.
 
 ## Troubleshooting
