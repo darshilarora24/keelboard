@@ -41,7 +41,7 @@ export function claudeVersion(bin: string): string | null {
 }
 
 /** Tools an agent may not use in this version: it works on the board only, through the Keelboard MCP tools. */
-const DISALLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit", "MultiEdit"];
+const DISALLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit"];
 
 export function buildClaudeArgs(ctx: RunContext, mcpConfigPath: string, maxTurns: number): string[] {
   const args = [
