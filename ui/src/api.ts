@@ -3,6 +3,10 @@ import type {
   Agent,
   Comment,
   Company,
+  CompanyAnalytics,
+  Memory,
+  OrgDesign,
+  OrgDesignAgent,
   Run,
   RunEvent,
   Task,
@@ -36,8 +40,21 @@ const c = (companyId: string) => `/companies/${companyId}`;
 export const api = {
   companies: () => request<Company[]>("GET", "/companies"),
   company: (id: string) => request<Company>("GET", c(id)),
-  createCompany: (input: { name: string; mission?: string; prefix?: string }) =>
+  createCompany: (input: { name: string; mission?: string; prefix?: string; team?: OrgDesignAgent[] }) =>
     request<Company>("POST", "/companies", input),
+  designOrg: (description: string, size: "small" | "medium" | "large") =>
+    request<OrgDesign>("POST", "/org-designs", { description, size }),
+  hireTeam: (cid: string, agents: OrgDesignAgent[]) => request<Agent[]>("POST", `${c(cid)}/agents/bulk`, { agents }),
+
+  analytics: (cid: string, days: number) => request<CompanyAnalytics>("GET", `${c(cid)}/analytics?days=${days}`),
+
+  memories: (cid: string, q = "") =>
+    request<Memory[]>("GET", `${c(cid)}/memories${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`),
+  createMemory: (cid: string, input: { title?: string; content: string; tags?: string[]; pinned?: boolean }) =>
+    request<Memory>("POST", `${c(cid)}/memories`, input),
+  updateMemory: (cid: string, id: string, patch: { title?: string; content?: string; tags?: string[]; pinned?: boolean }) =>
+    request<Memory>("PATCH", `${c(cid)}/memories/${id}`, patch),
+  deleteMemory: (cid: string, id: string) => request<null>("DELETE", `${c(cid)}/memories/${id}`),
 
   agents: (cid: string) => request<Agent[]>("GET", `${c(cid)}/agents`),
   createAgent: (

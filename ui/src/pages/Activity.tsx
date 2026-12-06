@@ -36,6 +36,12 @@ function describe(a: ActivityEntry, agents: Agent[] | undefined): string {
       return `run for ${who(d.agentId)} failed${d.error ? `: ${d.error}` : ""}`;
     case "run.cancelled":
       return `run for ${who(d.agentId)} was stopped`;
+    case "memory.created":
+      return `saved to memory: "${d.title}"`;
+    case "memory.updated":
+      return `updated memory "${d.title}"`;
+    case "memory.deleted":
+      return `deleted memory "${d.title}"`;
     case "run.skipped":
       return `did not wake ${who(a.entityId)}: ${d.why}`;
     default:

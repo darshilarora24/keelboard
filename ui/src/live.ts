@@ -15,6 +15,7 @@ export function useCompanyStream(companyId: string | undefined): boolean {
       const e = JSON.parse(msg.data) as StreamEvent;
       switch (e.type) {
         case "task.changed":
+          qc.invalidateQueries({ queryKey: ["analytics", companyId] });
           qc.invalidateQueries({ queryKey: ["tasks", companyId] });
           qc.invalidateQueries({ queryKey: ["task", companyId] });
           break;
@@ -25,6 +26,8 @@ export function useCompanyStream(companyId: string | undefined): boolean {
           qc.invalidateQueries({ queryKey: ["agents", companyId] });
           break;
         case "run.changed":
+          qc.invalidateQueries({ queryKey: ["analytics", companyId] });
+          qc.invalidateQueries({ queryKey: ["task", companyId] });
           qc.invalidateQueries({ queryKey: ["runs", companyId] });
           qc.invalidateQueries({ queryKey: ["run", companyId, e.runId] });
           break;
@@ -32,6 +35,9 @@ export function useCompanyStream(companyId: string | undefined): boolean {
           qc.setQueryData(["run", companyId, e.runId], (old: { events: RunEvent[] } | undefined) =>
             old && !old.events.some((x) => x.id === e.event.id) ? { ...old, events: [...old.events, e.event] } : old,
           );
+          break;
+        case "memory.changed":
+          qc.invalidateQueries({ queryKey: ["memories", companyId] });
           break;
         case "activity.added":
           qc.invalidateQueries({ queryKey: ["activity", companyId] });

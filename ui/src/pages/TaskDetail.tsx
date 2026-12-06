@@ -171,6 +171,11 @@ export function TaskDetailPage() {
               <dd className="small">{t.createdByType === "agent" ? agentLabel(agents.data, t.createdByAgentId) : "Board"}</dd>
               <dt>Created</dt>
               <dd className="small">{new Date(t.createdAt).toLocaleString()}</dd>
+              <dt>Cost</dt>
+              <dd className="small">
+                ${t.cost.totalUsd.toFixed(2)}
+                {t.cost.totalUsd !== t.cost.ownUsd && <span className="sub"> (this task ${t.cost.ownUsd.toFixed(2)}, rest in sub-tasks)</span>}
+              </dd>
               {t.completedAt && (
                 <>
                   <dt>Closed</dt>

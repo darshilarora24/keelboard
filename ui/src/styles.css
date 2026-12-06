@@ -144,3 +144,33 @@ tr.child td:first-child { padding-left: 28px; }
   .main { padding: 20px; }
   .task-grid > :last-child { order: -1; }
 }
+
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--panel); align-self: flex-start; }
+.segmented button { border: none; border-radius: 0; padding: 6px 14px; background: transparent; }
+.segmented button + button { border-left: 1px solid var(--border); }
+.segmented button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.kpi { display: flex; flex-direction: column; gap: 2px; }
+.kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.kpi-value { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+
+.chart { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .bar { fill: var(--accent); }
+.chart .bar.on { fill: #174a88; }
+.chart rect:focus { outline: none; }
+.tooltip { position: absolute; transform: translate(-50%, calc(-100% - 10px)); background: var(--fg); color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 6px; pointer-events: none; white-space: nowrap; box-shadow: 0 4px 14px rgb(0 0 0 / 0.15); font-variant-numeric: tabular-nums; }
+.tooltip .sub { color: #c3cad6; }
+
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.th-sort { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.th-sort.on { color: var(--fg); }
+.warn-text { color: var(--warn); font-weight: 600; }
+
+input[type="search"] { width: 100%; padding: 8px 10px; }
+.tag { background: #eeece7; color: #555e6c; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
+.memory.pinned { border-color: var(--brass); box-shadow: inset 3px 0 0 var(--brass); }
+.draft-agent { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: #fbfaf8; display: flex; flex-direction: column; gap: 8px; }

@@ -4,6 +4,8 @@ import { api } from "./api";
 import { Loading } from "./components";
 import { useCompanyStream } from "./live";
 import { ActivityPage } from "./pages/Activity";
+import { MemoryPage } from "./pages/Memory";
+import { ScorecardsPage } from "./pages/Scorecards";
 import { NewCompanyPage } from "./pages/NewCompany";
 import { OrgPage } from "./pages/Org";
 import { RunsPage } from "./pages/Runs";
@@ -39,6 +41,8 @@ function CompanyShell() {
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:runId" element={<RunsPage />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="scorecards" element={<ScorecardsPage />} />
+        <Route path="memory" element={<MemoryPage />} />
         <Route path="*" element={<Navigate to="tasks" replace />} />
       </Routes>
     </Shell>
@@ -88,6 +92,8 @@ function Shell({ companyId, children }: { companyId?: string; children: React.Re
                 </span>
               )}
             </NavLink>
+            <NavLink to={`/c/${companyId}/scorecards`}>Scorecards</NavLink>
+            <NavLink to={`/c/${companyId}/memory`}>Memory</NavLink>
             <NavLink to={`/c/${companyId}/activity`}>Activity</NavLink>
           </nav>
         )}
