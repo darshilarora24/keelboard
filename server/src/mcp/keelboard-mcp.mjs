@@ -150,6 +150,38 @@ const tools = [
       return { identifier: t.identifier, status: t.status, assigneeAgentId: t.assigneeAgentId };
     },
   },
+  {
+    name: "remember",
+    description:
+      "Save a lasting fact or decision to company memory so colleagues and future runs can reuse it. One fact per call.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: { type: "string", description: "The fact or decision, self-contained" },
+        title: { type: "string", description: "Short title, e.g. 'Target audience'" },
+        tags: { type: "array", items: { type: "string" }, description: "A few lowercase tags" },
+        task: { type: "string", description: "Identifier of the task this came from (optional)" },
+      },
+      required: ["content"],
+    },
+    run: async ({ content, title, tags = [], task }) => {
+      const m = await api("POST", "/memories", { content, title, tags, sourceTaskId: task ?? null });
+      return { id: m.id, title: m.title };
+    },
+  },
+  {
+    name: "recall",
+    description: "Search company memory for facts and decisions saved earlier.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string", description: "Words to search for" } },
+      required: ["query"],
+    },
+    run: async ({ query }) => {
+      const list = await api("GET", `/memories?${new URLSearchParams({ q: query, limit: "10" })}`);
+      return list.map(({ id, title, content, tags, pinned }) => ({ id, title, content, tags, pinned }));
+    },
+  },
 ];
 
 function send(msg) {

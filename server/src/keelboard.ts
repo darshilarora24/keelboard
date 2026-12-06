@@ -5,6 +5,8 @@ import { createApi } from "./app.js";
 import { TokenSigner } from "./auth.js";
 import { Bus } from "./bus.js";
 import { openDb } from "./db.js";
+import type { OrgDesigner } from "./designer.js";
+import { MemoryStore } from "./memory.js";
 import { Orchestrator } from "./runner/orchestrator.js";
 import type { RunExecutor } from "./runner/types.js";
 import { Store } from "./store.js";
@@ -14,6 +16,7 @@ export interface KeelboardOptions {
   /** Defaults to <home>/keelboard.db. Use ":memory:" in tests. */
   dbFile?: string;
   executor: RunExecutor;
+  designer: OrgDesigner;
   maxConcurrentRuns?: number;
   runTimeoutMs?: number;
   signer?: TokenSigner;
@@ -25,9 +28,10 @@ export function createKeelboard(opts: KeelboardOptions) {
   fs.mkdirSync(opts.home, { recursive: true });
   const db = openDb(opts.dbFile ?? path.join(opts.home, "keelboard.db"));
   const store = new Store(db, new Bus());
+  const memory = new MemoryStore(store);
   const signer = opts.signer ?? TokenSigner.fromHome(opts.home);
   let apiUrl = "http://127.0.0.1:0";
-  const orchestrator = new Orchestrator(store, signer, opts.executor, {
+  const orchestrator = new Orchestrator(store, memory, signer, opts.executor, {
     home: opts.home,
     maxConcurrentRuns: opts.maxConcurrentRuns ?? 3,
     runTimeoutMs: opts.runTimeoutMs ?? 15 * 60 * 1000,
@@ -35,11 +39,12 @@ export function createKeelboard(opts: KeelboardOptions) {
   });
   const app = express();
   app.disable("x-powered-by");
-  app.use("/api", createApi({ store, signer, orchestrator, trustLocalBoard: opts.trustLocalBoard ?? true }));
+  app.use("/api", createApi({ store, signer, orchestrator, memory, designer: opts.designer, trustLocalBoard: opts.trustLocalBoard ?? true }));
   return {
     app,
     db,
     store,
+    memory,
     orchestrator,
     signer,
     setApiUrl(url: string) {

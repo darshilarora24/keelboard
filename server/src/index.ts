@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { loadConfig } from "./config.js";
 import { createKeelboard } from "./keelboard.js";
+import { ClaudeOrgDesigner } from "./designer.js";
 import { ClaudeCliExecutor, resolveClaudeBin } from "./runner/claude.js";
 
 const config = loadConfig();
@@ -13,6 +14,7 @@ const uiRoot = fileURLToPath(new URL("../../ui", import.meta.url));
 const kb = createKeelboard({
   home: config.home,
   executor: new ClaudeCliExecutor({ claudeBin: config.claudeBin, maxTurns: config.maxTurns }),
+  designer: new ClaudeOrgDesigner({ claudeBin: config.claudeBin, home: config.home, model: config.designerModel }),
   maxConcurrentRuns: config.maxConcurrentRuns,
   runTimeoutMs: config.runTimeoutMs,
   trustLocalBoard: true,

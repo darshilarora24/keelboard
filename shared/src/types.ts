@@ -100,6 +100,84 @@ export interface TaskDetail extends Task {
   comments: Comment[];
   subtasks: Task[];
   parent: Task | null;
+  cost: TaskCost;
+}
+
+export interface Memory {
+  id: string;
+  companyId: string;
+  title: string;
+  content: string;
+  tags: string[];
+  pinned: boolean;
+  createdByType: ActorType;
+  createdByAgentId: string | null;
+  sourceTaskId: string | null;
+  runId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskCost {
+  /** Cost of runs whose focus was this task. */
+  ownUsd: number;
+  /** This task plus every sub-task below it. */
+  totalUsd: number;
+  runs: number;
+}
+
+export interface AgentScorecard {
+  agentId: string;
+  runs: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+  /** succeeded / finished runs, 0..1, null when no run has finished */
+  successRate: number | null;
+  costUsd: number;
+  avgRunSeconds: number | null;
+  tasksCompleted: number;
+  openTasks: number;
+  /** Median hours from a task's creation to its completion, for tasks this agent completed. */
+  medianHoursToDone: number | null;
+  /** Times one of this agent's tasks was reopened after being marked done. */
+  reopened: number;
+  memoriesSaved: number;
+}
+
+export interface CompanyAnalytics {
+  since: string;
+  totals: {
+    runs: number;
+    succeeded: number;
+    failed: number;
+    costUsd: number;
+    tasksCompleted: number;
+    openTasks: number;
+    avgRunSeconds: number | null;
+  };
+  agents: AgentScorecard[];
+  /** One entry per day in the window, oldest first. */
+  daily: Array<{ date: string; costUsd: number; runs: number }>;
+  /** The most expensive top-level tasks, cost rolled up over their sub-tasks. */
+  topTasks: Array<{ taskId: string; identifier: string; title: string; status: TaskStatus; totalUsd: number }>;
+}
+
+export interface OrgDesignAgent {
+  /** Short handle used for reportsTo inside the design, e.g. "ceo". */
+  key: string;
+  name: string;
+  title: string;
+  reportsTo: string | null;
+  instructions: string;
+  model: string;
+}
+
+export interface OrgDesign {
+  companyName: string;
+  mission: string;
+  rationale: string;
+  agents: OrgDesignAgent[];
 }
 
 /** Events pushed over the company server-sent-events stream. */
@@ -109,4 +187,5 @@ export type StreamEvent =
   | { type: "agent.changed"; agentId: string }
   | { type: "run.changed"; runId: string; agentId: string; status: RunStatus }
   | { type: "run.event"; runId: string; event: RunEvent }
-  | { type: "activity.added"; activityId: string };
+  | { type: "activity.added"; activityId: string }
+  | { type: "memory.changed"; memoryId: string };

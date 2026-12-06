@@ -59,3 +59,58 @@ export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export const createCommentSchema = z.object({
   body: trimmed(50000).min(1),
 });
+
+const tagList = z
+  .array(z.string().trim().toLowerCase().min(1).max(40))
+  .max(12)
+  .transform((tags) => [...new Set(tags)]);
+
+export const createMemorySchema = z.object({
+  title: trimmed(160).optional(),
+  content: trimmed(8000).min(1),
+  tags: tagList.default([]),
+  pinned: z.boolean().default(false),
+  sourceTaskId: z.string().min(1).nullable().default(null),
+});
+export type CreateMemoryInput = z.infer<typeof createMemorySchema>;
+
+export const updateMemorySchema = z
+  .object({
+    title: trimmed(160).min(1),
+    content: trimmed(8000).min(1),
+    tags: tagList,
+    pinned: z.boolean(),
+  })
+  .partial();
+export type UpdateMemoryInput = z.infer<typeof updateMemorySchema>;
+
+export const orgDesignRequestSchema = z.object({
+  description: trimmed(4000).min(10, "describe the business in at least a sentence"),
+  size: z.enum(["small", "medium", "large"]).default("small"),
+});
+
+const designAgentSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "key must be lowercase letters, digits, - or _"),
+  name: trimmed(80).min(1),
+  title: trimmed(120).min(1),
+  reportsTo: z.string().trim().toLowerCase().min(1).nullable().default(null),
+  instructions: trimmed(8000).default(""),
+  model: trimmed(80).default(""),
+});
+
+/** A team to hire in one go. reportsTo may name another key in the batch or an existing agent id. */
+export const hireTeamSchema = z.object({
+  agents: z.array(designAgentSchema).min(1).max(25),
+});
+export type HireTeamInput = z.infer<typeof hireTeamSchema>;
+
+export const orgDesignSchema = z.object({
+  companyName: trimmed(120).min(1),
+  mission: trimmed(4000).default(""),
+  rationale: trimmed(4000).default(""),
+  agents: hireTeamSchema.shape.agents,
+});

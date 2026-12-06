@@ -4,15 +4,23 @@ import {
   createAgentSchema,
   createCommentSchema,
   createCompanySchema,
+  createMemorySchema,
   createTaskSchema,
+  hireTeamSchema,
+  orgDesignRequestSchema,
   TASK_STATUSES,
   type TaskStatus,
   updateAgentSchema,
   updateCompanySchema,
+  updateMemorySchema,
   updateTaskSchema,
 } from "@keelboard/shared";
 import { type Actor, BOARD } from "./actor.js";
+import { companyAnalytics } from "./analytics.js";
 import type { TokenSigner } from "./auth.js";
+import { transaction } from "./db.js";
+import type { OrgDesigner } from "./designer.js";
+import type { MemoryStore } from "./memory.js";
 import { HttpError, badRequest, forbidden, unauthorized } from "./errors.js";
 import type { Orchestrator } from "./runner/orchestrator.js";
 import type { Store } from "./store.js";
@@ -30,6 +38,8 @@ export interface AppDeps {
   store: Store;
   signer: TokenSigner;
   orchestrator: Orchestrator;
+  memory: MemoryStore;
+  designer: OrgDesigner;
   /**
    * When true, requests without a token act as the board. Only safe while the server listens on loopback,
    * which is the default; see README "Security model".
@@ -38,7 +48,7 @@ export interface AppDeps {
 }
 
 export function createApi(deps: AppDeps): express.Router {
-  const { store, signer, orchestrator } = deps;
+  const { store, signer, orchestrator, memory, designer } = deps;
   const api = express.Router();
   api.use(express.json({ limit: "1mb" }));
 
@@ -75,8 +85,21 @@ export function createApi(deps: AppDeps): express.Router {
     const all = store.listCompanies();
     res.json(req.actor.type === "agent" ? all.filter((c) => c.id === (req.actor as { companyId: string }).companyId) : all);
   });
+  // Optionally hires a whole team in the same transaction (used by the org designer).
+  const createCompanyWithTeam = createCompanySchema.extend({ team: hireTeamSchema.shape.agents.optional() });
   api.post("/companies", boardOnly, (req, res) => {
-    res.status(201).json(store.createCompany(createCompanySchema.parse(req.body), req.actor));
+    const { team, ...input } = createCompanyWithTeam.parse(req.body);
+    const company = transaction(store.db, () => {
+      const created = store.createCompany(input, req.actor);
+      if (team) store.hireTeam(created.id, { agents: team }, req.actor);
+      return created;
+    });
+    res.status(201).json(company);
+  });
+
+  api.post("/org-designs", boardOnly, async (req, res) => {
+    const { description, size } = orgDesignRequestSchema.parse(req.body);
+    res.json(await designer.design(description, size));
   });
 
   // Every /companies/:companyId/... route checks the company exists and the caller belongs to it.
@@ -117,6 +140,9 @@ export function createApi(deps: AppDeps): express.Router {
   });
   company.post("/agents", boardOnly, (req, res) => {
     res.status(201).json(store.createAgent(cid(req), createAgentSchema.parse(req.body), req.actor));
+  });
+  company.post("/agents/bulk", boardOnly, (req, res) => {
+    res.status(201).json(store.hireTeam(cid(req), hireTeamSchema.parse(req.body), req.actor));
   });
   company.get("/agents/:agentId", (req, res) => {
     res.json(store.getAgent(cid(req), req.params.agentId as string));
@@ -183,6 +209,28 @@ export function createApi(deps: AppDeps): express.Router {
   });
   company.post("/runs/:runId/cancel", boardOnly, (req, res) => {
     res.json(orchestrator.cancel(cid(req), req.params.runId as string));
+  });
+
+  // ---- analytics
+  company.get("/analytics", (req, res) => {
+    const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+    res.json(companyAnalytics(store, cid(req), days));
+  });
+
+  // ---- company memory
+  company.get("/memories", (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q : undefined;
+    res.json(memory.list(cid(req), { query: q, limit: Number(req.query.limit) || 100 }));
+  });
+  company.post("/memories", (req, res) => {
+    res.status(201).json(memory.create(cid(req), createMemorySchema.parse(req.body), req.actor));
+  });
+  company.patch("/memories/:memoryId", (req, res) => {
+    res.json(memory.update(cid(req), req.params.memoryId as string, updateMemorySchema.parse(req.body), req.actor));
+  });
+  company.delete("/memories/:memoryId", (req, res) => {
+    memory.delete(cid(req), req.params.memoryId as string, req.actor);
+    res.status(204).end();
   });
 
   // ---- live updates (server-sent events)

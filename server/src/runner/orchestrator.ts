@@ -6,6 +6,7 @@ import { SYSTEM } from "../actor.js";
 import type { TokenSigner } from "../auth.js";
 import { conflict } from "../errors.js";
 import { newId, nowIso } from "../ids.js";
+import type { MemoryStore } from "../memory.js";
 import type { DomainEvent, Store } from "../store.js";
 import { buildRunPrompt, buildSystemPrompt } from "./prompt.js";
 import type { RunExecutor } from "./types.js";
@@ -32,6 +33,7 @@ export class Orchestrator {
 
   constructor(
     private readonly store: Store,
+    private readonly memory: MemoryStore,
     private readonly signer: TokenSigner,
     private readonly executor: RunExecutor,
     private readonly opts: OrchestratorOptions,
@@ -200,7 +202,9 @@ export class Orchestrator {
       .map((t) => store.getTaskDetail(run.companyId, t.id));
     if (!focus && openTasks.length) focus = openTasks[0];
 
-    const promptInput = { company, agent, agents, reason: run.reason, focus, openTasks };
+    const about = [focus?.title, focus?.description, focus?.parent?.title, agent.title].filter(Boolean).join(" ");
+    const memories = this.memory.forPrompt(company.id, about);
+    const promptInput = { company, agent, agents, reason: run.reason, focus, openTasks, memories };
     const workspaceDir = path.join(this.opts.home, "workspaces", agent.id);
     const runDir = path.join(this.opts.home, "runs", run.id);
     fs.mkdirSync(workspaceDir, { recursive: true });

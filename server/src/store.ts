@@ -6,10 +6,12 @@ import type {
   CreateAgentInput,
   CreateCompanyInput,
   CreateTaskInput,
+  HireTeamInput,
   Run,
   RunEvent,
   RunStatus,
   Task,
+  TaskCost,
   TaskDetail,
   TaskStatus,
   UpdateTaskInput,
@@ -18,6 +20,7 @@ import { TERMINAL_TASK_STATUSES } from "@keelboard/shared";
 import { type Actor, actorId, actorRunId } from "./actor.js";
 import type { Bus } from "./bus.js";
 import { type Db, transaction } from "./db.js";
+import { checkTeamGraph } from "./designer.js";
 import { badRequest, forbidden, notFound } from "./errors.js";
 import { newId, nowIso } from "./ids.js";
 
@@ -148,7 +151,7 @@ export class Store {
 
   // ---------------------------------------------------------------- activity
 
-  private logActivity(
+  logActivity(
     companyId: string,
     actor: Actor,
     action: string,
@@ -312,6 +315,41 @@ export class Store {
     return agent;
   }
 
+  /**
+   * Hires several agents at once, all or nothing. reportsTo may name another key in the batch or an existing
+   * agent id. Managers are created before their reports.
+   */
+  hireTeam(companyId: string, input: HireTeamInput, actor: Actor): Agent[] {
+    this.getCompany(companyId);
+    const existing = this.listAgents(companyId).map((a) => a.id);
+    const problem = checkTeamGraph(input.agents, existing);
+    if (problem) throw badRequest(problem);
+    const ordered: HireTeamInput["agents"] = [];
+    const placed = new Set<string>();
+    while (ordered.length < input.agents.length) {
+      for (const a of input.agents) {
+        if (placed.has(a.key)) continue;
+        if (!a.reportsTo || existing.includes(a.reportsTo) || placed.has(a.reportsTo)) {
+          ordered.push(a);
+          placed.add(a.key);
+        }
+      }
+    }
+    const idByKey = new Map<string, string>();
+    return transaction(this.db, () =>
+      ordered.map((a) => {
+        const reportsTo = a.reportsTo ? (idByKey.get(a.reportsTo) ?? a.reportsTo) : null;
+        const agent = this.createAgent(
+          companyId,
+          { name: a.name, title: a.title, reportsTo, instructions: a.instructions, model: a.model },
+          actor,
+        );
+        idByKey.set(a.key, agent.id);
+        return agent;
+      }),
+    );
+  }
+
   updateAgent(companyId: string, agentId: string, patch: Partial<Agent>, actor: Actor): Agent {
     const current = this.getAgent(companyId, agentId);
     if (patch.reportsTo !== undefined) this.assertValidManager(companyId, agentId, patch.reportsTo);
@@ -382,7 +420,25 @@ export class Store {
       comments: this.listComments(companyId, task.id),
       subtasks: this.listTasks(companyId, { parentId: task.id }),
       parent: task.parentId ? this.getTask(companyId, task.parentId) : null,
+      cost: this.taskCost(task.id),
     };
+  }
+
+  /** Run cost for a task on its own and rolled up over every sub-task below it. */
+  taskCost(taskId: string): TaskCost {
+    const row = this.db
+      .prepare(
+        `WITH RECURSIVE tree(id) AS (
+           SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id
+         )
+         SELECT
+           COALESCE(SUM(r.cost_usd), 0) AS total,
+           COALESCE(SUM(CASE WHEN r.task_id = ? THEN r.cost_usd END), 0) AS own,
+           COUNT(r.id) AS runs
+         FROM runs r WHERE r.task_id IN (SELECT id FROM tree)`,
+      )
+      .get(taskId, taskId) as { total: number; own: number; runs: number };
+    return { ownUsd: Number(row.own), totalUsd: Number(row.total), runs: Number(row.runs) };
   }
 
   /** An agent may change a task it is assigned to, one it created, or a sub-task of a task it is assigned to. */

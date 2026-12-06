@@ -100,6 +100,38 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX run_events_run ON run_events(run_id, id);
   `,
+  // 2: company memory with full-text search
+  `
+  CREATE TABLE memories (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_by_type TEXT NOT NULL,
+    created_by_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+    source_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    run_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX memories_company ON memories(company_id, updated_at);
+
+  CREATE VIRTUAL TABLE memories_fts USING fts5(
+    title, content, tags, content='memories', content_rowid='rowid', tokenize='porter unicode61'
+  );
+  CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, title, content, tags) VALUES (new.rowid, new.title, new.content, new.tags);
+  END;
+  CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, title, content, tags) VALUES ('delete', old.rowid, old.title, old.content, old.tags);
+  END;
+  CREATE TRIGGER memories_au AFTER UPDATE ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, title, content, tags) VALUES ('delete', old.rowid, old.title, old.content, old.tags);
+    INSERT INTO memories_fts(rowid, title, content, tags) VALUES (new.rowid, new.title, new.content, new.tags);
+  END;
+  `,
 ];
 
 export function openDb(file: string): Db {
@@ -122,15 +154,25 @@ function migrate(db: Db): void {
   }
 }
 
-/** Runs fn inside BEGIN IMMEDIATE / COMMIT, rolling back on error. Not re-entrant. */
+const depth = new WeakMap<Db, number>();
+
+/**
+ * Runs fn in a transaction, rolling back on error. Nested calls use savepoints, so a caller can group several
+ * store operations into one atomic unit.
+ */
 export function transaction<T>(db: Db, fn: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+  const level = depth.get(db) ?? 0;
+  const savepoint = `sp_${level}`;
+  db.exec(level === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+  depth.set(db, level + 1);
   try {
     const result = fn();
-    db.exec("COMMIT");
+    db.exec(level === 0 ? "COMMIT" : `RELEASE ${savepoint}`);
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    db.exec(level === 0 ? "ROLLBACK" : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
     throw err;
+  } finally {
+    depth.set(db, level);
   }
 }

@@ -14,6 +14,8 @@ export interface Config {
   runTimeoutMs: number;
   /** Max agentic turns per run passed to the CLI. */
   maxTurns: number;
+  /** Model the org designer uses, or "" for the Claude Code default. */
+  designerModel: string;
 }
 
 function intFromEnv(name: string, fallback: number): number {
@@ -32,5 +34,6 @@ export function loadConfig(): Config {
     maxConcurrentRuns: intFromEnv("KEELBOARD_MAX_CONCURRENT_RUNS", 3),
     runTimeoutMs: intFromEnv("KEELBOARD_RUN_TIMEOUT_MS", 15 * 60 * 1000),
     maxTurns: intFromEnv("KEELBOARD_MAX_TURNS", 40),
+    designerModel: process.env.KEELBOARD_DESIGNER_MODEL || "",
   };
 }

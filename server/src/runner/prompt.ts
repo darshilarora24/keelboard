@@ -1,4 +1,4 @@
-import type { Agent, Company, TaskDetail } from "@keelboard/shared";
+import type { Agent, Company, Memory, TaskDetail } from "@keelboard/shared";
 import type { Store } from "../store.js";
 
 export interface PromptInput {
@@ -8,6 +8,8 @@ export interface PromptInput {
   reason: string;
   focus: TaskDetail | null;
   openTasks: TaskDetail[];
+  /** Pinned and relevant company memory for this run. */
+  memories: Memory[];
 }
 
 const name = (agents: Agent[], id: string | null) => {
@@ -44,6 +46,13 @@ export function buildSystemPrompt(input: PromptInput): string {
     "- If you are truly blocked, post a comment that explains why and set the task to blocked.",
     "- Do not ask clarifying questions; make sensible assumptions and state them. Keep deliverables focused and concise.",
     "- Only touch the tasks listed in this prompt or the sub-tasks you create.",
+    "",
+    "Company memory:",
+    "- The company keeps shared memory across runs. Relevant entries are included below when they exist; treat them as",
+    "  settled unless your task says otherwise, and use recall to look up anything else that may have been decided.",
+    "- When you settle a lasting fact or decision that colleagues or future runs should reuse (audience, brand choices,",
+    "  pricing, constraints, naming), save it with remember: one fact per entry, a clear title and a few tags. Do not",
+    "  save task status, greetings or drafts.",
     agent.instructions ? `\nYour own instructions:\n${agent.instructions}` : "",
   ];
   return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
@@ -74,6 +83,14 @@ function renderTask(t: TaskDetail, agents: Agent[], heading: string): string {
 export function buildRunPrompt(input: PromptInput, store: Store): string {
   const { agents, focus, openTasks, reason } = input;
   const parts = [`You were woken because: ${reason}.`, ""];
+  if (input.memories.length) {
+    parts.push("## Company memory (shared facts and decisions)");
+    for (const m of input.memories) {
+      const body = m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content;
+      parts.push(`- ${m.pinned ? "[pinned] " : ""}${m.title}: ${body}${m.tags.length ? ` (tags: ${m.tags.join(", ")})` : ""}`);
+    }
+    parts.push("");
+  }
   if (focus) {
     parts.push(renderTask(focus, agents, "Focus task"));
     const done = focus.subtasks.filter((s) => s.status === "done");
