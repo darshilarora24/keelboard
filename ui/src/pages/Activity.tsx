@@ -1,4 +1,4 @@
-import type { ActivityEntry, Agent } from "@keelboard/shared";
+import { PROVIDER_LABELS, type ActivityEntry, type Agent, type Provider } from "@keelboard/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -23,6 +23,7 @@ function describe(a: ActivityEntry, agents: Agent[] | undefined): string {
         return `paused ${who(a.entityId)}: ${d.pausedReason === "agent_budget" ? "its" : "the company's"} budget is used up`;
       if (d.status === "active" && a.actorType === "system") return `resumed ${who(a.entityId)}: budget available again`;
       if (d.status) return `set ${who(a.entityId)} to ${d.status}`;
+      if (typeof d.provider === "string") return `switched ${who(a.entityId)} to ${PROVIDER_LABELS[d.provider as Provider] ?? d.provider}`;
       if ("budgetMonthlyUsd" in d) return `set ${who(a.entityId)}'s monthly budget to ${money(d.budgetMonthlyUsd)}`;
       return `updated ${who(a.entityId)}`;
     case "budget.warning":

@@ -10,6 +10,8 @@ import type {
   Memory,
   OrgDesign,
   OrgDesignAgent,
+  Provider,
+  ProviderStatus,
   Run,
   RunEvent,
   Task,
@@ -46,6 +48,7 @@ export const api = {
   updateCompany: (id: string, patch: { name?: string; mission?: string; budgetMonthlyUsd?: number | null }) =>
     request<Company>("PATCH", c(id), patch),
 
+  providers: () => request<ProviderStatus[]>("GET", "/providers"),
   budget: (cid: string) => request<BudgetStatus>("GET", `${c(cid)}/budget`),
   approvals: (cid: string, status?: ApprovalStatus) =>
     request<Approval[]>("GET", `${c(cid)}/approvals${status ? `?status=${status}` : ""}`),
@@ -76,6 +79,7 @@ export const api = {
       reportsTo: string | null;
       instructions?: string;
       model?: string;
+      provider?: Provider;
       budgetMonthlyUsd?: number | null;
     },
   ) => request<Agent>("POST", `${c(cid)}/agents`, input),

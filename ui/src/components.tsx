@@ -1,4 +1,4 @@
-import type { Agent } from "@keelboard/shared";
+import { PROVIDER_LABELS, PROVIDERS, type Agent, type Provider, type ProviderStatus } from "@keelboard/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -7,6 +7,53 @@ import { api } from "./api";
 export function useCompanyId(): string {
   return useParams().companyId as string;
 }
+
+/** Which agent CLIs are installed and signed in. The server checks at most once a minute. */
+export function useProviders() {
+  return useQuery({ queryKey: ["providers"], queryFn: api.providers, staleTime: 60_000 });
+}
+
+function providerNote(s: ProviderStatus | undefined): string {
+  if (!s) return "";
+  if (!s.installed) return " (not installed)";
+  if (s.signedIn === false) return " (not signed in)";
+  return "";
+}
+
+/** Picks which CLI an agent runs on, flagging any that are not ready on this machine. */
+export function ProviderSelect({
+  value,
+  onChange,
+  statuses,
+  disabled,
+  label = "Runs on",
+}: {
+  value: Provider;
+  onChange: (p: Provider) => void;
+  statuses: ProviderStatus[] | undefined;
+  disabled?: boolean;
+  label?: string;
+}) {
+  return (
+    <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Provider)}>
+      {PROVIDERS.map((p) => (
+        <option key={p} value={p}>
+          {PROVIDER_LABELS[p]}
+          {providerNote(statuses?.find((s) => s.id === p))}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** A one-line warning when the chosen provider is not ready, with what to do about it. */
+export function ProviderHint({ provider, statuses }: { provider: Provider; statuses: ProviderStatus[] | undefined }) {
+  const s = statuses?.find((x) => x.id === provider);
+  if (!s || (s.installed && s.signedIn !== false) || !s.hint) return null;
+  return <p className="small warn-text" style={{ margin: 0 }}>{s.hint}</p>;
+}
+
+export const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 export function useAgents(companyId: string) {
   return useQuery({ queryKey: ["agents", companyId], queryFn: () => api.agents(companyId) });

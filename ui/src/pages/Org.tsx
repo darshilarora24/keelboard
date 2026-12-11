@@ -2,7 +2,8 @@ import type { Agent } from "@keelboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
-import { AgentSelect, ErrorBox, Loading, useAgents, useCompanyId } from "../components";
+import type { Provider } from "@keelboard/shared";
+import { AgentSelect, ErrorBox, Loading, ProviderHint, ProviderSelect, useAgents, useCompanyId, useProviders } from "../components";
 import { pauseLabel } from "./Budgets";
 
 export function OrgPage() {
@@ -56,6 +57,11 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
     onSuccess: () => qc.invalidateQueries({ queryKey: ["agents", companyId] }),
   });
   const wake = useMutation({ mutationFn: () => api.wakeAgent(companyId, agent.id) });
+  const providers = useProviders();
+  const setProvider = useMutation({
+    mutationFn: (provider: Provider) => api.updateAgent(companyId, agent.id, { provider }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agents", companyId] }),
+  });
   return (
     <div className="agent-card">
       <div className="row" style={{ marginTop: 0, justifyContent: "space-between" }}>
@@ -73,6 +79,17 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
         {agent.title}
         {agent.model ? ` · ${agent.model}` : ""}
       </span>
+      <label className="small sub" style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 8 }}>
+        Runs on
+        <ProviderSelect
+          label={`${agent.name} runs on`}
+          value={agent.provider}
+          statuses={providers.data}
+          disabled={setProvider.isPending || running}
+          onChange={(p) => setProvider.mutate(p)}
+        />
+      </label>
+      <ProviderHint provider={agent.provider} statuses={providers.data} />
       <div className="row">
         <button className="small" onClick={() => wake.mutate()} disabled={agent.status !== "active" || wake.isPending}>
           Wake
@@ -86,7 +103,7 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
           {agent.status === "active" ? "Pause" : "Resume"}
         </button>
       </div>
-      <ErrorBox error={toggle.error ?? wake.error} />
+      <ErrorBox error={toggle.error ?? wake.error ?? setProvider.error} />
     </div>
   );
 }
@@ -99,9 +116,18 @@ function NewAgentForm({ companyId, onDone }: { companyId: string; onDone: () => 
   const [reportsTo, setReportsTo] = useState<string | null>(null);
   const [instructions, setInstructions] = useState("");
   const [model, setModel] = useState("");
+  const [provider, setProvider] = useState<Provider>("claude");
+  const providers = useProviders();
   const create = useMutation({
     mutationFn: () =>
-      api.createAgent(companyId, { name: name.trim(), title: title.trim(), reportsTo, instructions: instructions.trim(), model: model.trim() }),
+      api.createAgent(companyId, {
+        name: name.trim(),
+        title: title.trim(),
+        reportsTo,
+        instructions: instructions.trim(),
+        model: model.trim(),
+        provider,
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents", companyId] });
       onDone();
@@ -133,10 +159,21 @@ function NewAgentForm({ companyId, onDone }: { companyId: string; onDone: () => 
         Instructions
         <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="What this agent owns and how it should work." />
       </label>
-      <label style={{ maxWidth: 280 }}>
-        Model (optional)
-        <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Claude Code default, or e.g. sonnet" />
-      </label>
+      <div className="row" style={{ alignItems: "flex-start" }}>
+        <label style={{ flex: 1 }}>
+          Runs on
+          <ProviderSelect value={provider} onChange={setProvider} statuses={providers.data} />
+          <ProviderHint provider={provider} statuses={providers.data} />
+        </label>
+        <label style={{ flex: 1 }}>
+          Model (optional)
+          <input
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder={provider === "claude" ? "Default, or e.g. sonnet" : provider === "codex" ? "Default, or e.g. gpt-5" : "Default, or e.g. gemini-2.5-pro"}
+          />
+        </label>
+      </div>
       <ErrorBox error={create.error} />
       <div className="form-foot">
         <button type="button" onClick={onDone}>

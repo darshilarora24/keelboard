@@ -1,4 +1,4 @@
-import type { Agent, BudgetLine, PauseReason } from "@keelboard/shared";
+import { PROVIDER_LABELS, type Agent, type BudgetLine, type PauseReason } from "@keelboard/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api";
@@ -158,7 +158,10 @@ export function BudgetsPage() {
                     <tr key={line.agentId}>
                       <td>
                         <strong>{agent?.name ?? "Unknown agent"}</strong>
-                        <div className="small sub">{agent?.title}</div>
+                        <div className="small sub">
+                          {agent?.title}
+                          {agent && agent.provider !== "claude" && ` · ${PROVIDER_LABELS[agent.provider]}`}
+                        </div>
                         {line.status === "paused" && (
                           <span className="badge paused" style={{ marginTop: 4 }}>
                             {pauseLabel(line.pausedReason)}
@@ -183,7 +186,9 @@ export function BudgetsPage() {
             </table>
           </div>
           <p className="small sub">
-            Spend is checked between an agent's steps, so a run can go over its cap by the cost of one step.
+            Spend is checked between an agent's steps, so a run can go over its cap by the cost of one step. Dollar
+            budgets limit Claude agents only: ChatGPT (Codex) and Gemini agents run on your plan, which reports tokens
+            rather than dollars, so they count against that plan's own limits instead.
           </p>
         </>
       )}

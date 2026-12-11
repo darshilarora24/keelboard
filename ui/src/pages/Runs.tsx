@@ -1,9 +1,10 @@
+import { PROVIDER_LABELS } from "@keelboard/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Markdown } from "../Markdown";
-import { Badge, Elapsed, ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
+import { tokens, Badge, Elapsed, ErrorBox, Loading, agentLabel, timeAgo, useAgents, useCompanyId } from "../components";
 
 export function RunsPage() {
   const companyId = useCompanyId();
@@ -100,10 +101,24 @@ function RunDetail({ companyId, runId, taskLabel }: { companyId: string; runId: 
           )}
           <dt>Duration</dt>
           <dd className="small">{r.startedAt ? <Elapsed start={r.startedAt} end={r.finishedAt} /> : "waiting to start"}</dd>
+          {r.provider && (
+            <>
+              <dt>Ran on</dt>
+              <dd className="small">{PROVIDER_LABELS[r.provider]}</dd>
+            </>
+          )}
           {r.costUsd != null && (
             <>
               <dt>Cost</dt>
               <dd className="small">${r.costUsd.toFixed(4)}</dd>
+            </>
+          )}
+          {r.inputTokens != null && (
+            <>
+              <dt>Tokens</dt>
+              <dd className="small">
+                {tokens(r.inputTokens)} in · {tokens(r.outputTokens ?? 0)} out
+              </dd>
             </>
           )}
         </dl>
