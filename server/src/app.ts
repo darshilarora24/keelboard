@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
+import type { ProviderStatus } from "@keelboard/shared";
 import {
   createAgentSchema,
   createCommentSchema,
@@ -55,6 +56,8 @@ export interface AppDeps {
    * which is the default; see README "Security model".
    */
   trustLocalBoard: boolean;
+  /** Which agent CLIs are installed and signed in on this machine. */
+  providers: () => ProviderStatus[];
 }
 
 export function createApi(deps: AppDeps): express.Router {
@@ -105,6 +108,10 @@ export function createApi(deps: AppDeps): express.Router {
       return created;
     });
     res.status(201).json(company);
+  });
+
+  api.get("/providers", boardOnly, (_req, res) => {
+    res.json(deps.providers());
   });
 
   api.post("/org-designs", boardOnly, async (req, res) => {

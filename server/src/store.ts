@@ -58,6 +58,7 @@ function toAgent(r: Row): Agent {
     reportsTo: str(r.reports_to),
     instructions: String(r.instructions),
     model: String(r.model),
+    provider: (r.provider ?? "claude") as Agent["provider"],
     status: r.status as Agent["status"],
     pausedReason: (r.paused_reason ?? null) as Agent["pausedReason"],
     budgetMonthlyUsd: r.budget_monthly_usd == null ? null : Number(r.budget_monthly_usd),
@@ -126,6 +127,9 @@ function toRun(r: Row): Run {
     error: str(r.error),
     summary: str(r.summary),
     costUsd: r.cost_usd == null ? null : Number(r.cost_usd),
+    provider: (r.provider ?? null) as Run["provider"],
+    inputTokens: r.input_tokens == null ? null : Number(r.input_tokens),
+    outputTokens: r.output_tokens == null ? null : Number(r.output_tokens),
   };
 }
 
@@ -308,6 +312,7 @@ export class Store {
       reportsTo: input.reportsTo ?? null,
       instructions: input.instructions ?? "",
       model: input.model ?? "",
+      provider: input.provider ?? "claude",
       status: "active",
       pausedReason: null,
       budgetMonthlyUsd: input.budgetMonthlyUsd ?? null,
@@ -316,8 +321,8 @@ export class Store {
     transaction(this.db, () => {
       this.db
         .prepare(
-          `INSERT INTO agents (id, company_id, name, title, reports_to, instructions, model, status, budget_monthly_usd, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO agents (id, company_id, name, title, reports_to, instructions, model, provider, status, budget_monthly_usd, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           agent.id,
@@ -327,6 +332,7 @@ export class Store {
           agent.reportsTo,
           agent.instructions,
           agent.model,
+          agent.provider,
           agent.status,
           agent.budgetMonthlyUsd,
           agent.createdAt,
@@ -335,6 +341,7 @@ export class Store {
         name: agent.name,
         title: agent.title,
         reportsTo: agent.reportsTo,
+        provider: agent.provider,
       });
     });
     this.bus.publish(companyId, { type: "agent.changed", agentId: agent.id });
@@ -393,8 +400,8 @@ export class Store {
     transaction(this.db, () => {
       this.db
         .prepare(
-          `UPDATE agents SET name = ?, title = ?, reports_to = ?, instructions = ?, model = ?, status = ?, paused_reason = ?,
-             budget_monthly_usd = ? WHERE id = ?`,
+          `UPDATE agents SET name = ?, title = ?, reports_to = ?, instructions = ?, model = ?, provider = ?, status = ?,
+             paused_reason = ?, budget_monthly_usd = ? WHERE id = ?`,
         )
         .run(
           next.name,
@@ -402,6 +409,7 @@ export class Store {
           next.reportsTo,
           next.instructions,
           next.model,
+          next.provider,
           next.status,
           next.pausedReason,
           next.budgetMonthlyUsd,

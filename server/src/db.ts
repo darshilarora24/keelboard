@@ -157,6 +157,13 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX approvals_company ON approvals(company_id, status, created_at);
   `,
+  // 4: agent providers (Claude Code, Codex, Gemini CLI) and token counts per run
+  `
+  ALTER TABLE agents ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude';
+  ALTER TABLE runs ADD COLUMN provider TEXT;
+  ALTER TABLE runs ADD COLUMN input_tokens INTEGER;
+  ALTER TABLE runs ADD COLUMN output_tokens INTEGER;
+  `,
 ];
 
 export function openDb(file: string): Db {

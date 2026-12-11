@@ -8,6 +8,10 @@ export interface Config {
   port: number;
   /** Path to the Claude Code CLI, or "" to look it up on PATH. */
   claudeBin: string;
+  /** Path to the Codex CLI (codex.cmd, codex.js or an executable), or "" to look it up on PATH. */
+  codexBin: string;
+  /** Path to the Gemini CLI, or "" to look it up on PATH. */
+  geminiBin: string;
   /** Most agent runs allowed at once across the instance. */
   maxConcurrentRuns: number;
   /** A run is stopped after this many milliseconds. */
@@ -31,6 +35,8 @@ export function loadConfig(): Config {
     host: process.env.KEELBOARD_HOST || "127.0.0.1",
     port: intFromEnv("KEELBOARD_PORT", 3737),
     claudeBin: process.env.KEELBOARD_CLAUDE_BIN || "",
+    codexBin: process.env.KEELBOARD_CODEX_BIN || "",
+    geminiBin: process.env.KEELBOARD_GEMINI_BIN || "",
     maxConcurrentRuns: intFromEnv("KEELBOARD_MAX_CONCURRENT_RUNS", 3),
     runTimeoutMs: intFromEnv("KEELBOARD_RUN_TIMEOUT_MS", 15 * 60 * 1000),
     maxTurns: intFromEnv("KEELBOARD_MAX_TURNS", 40),

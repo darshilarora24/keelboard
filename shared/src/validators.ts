@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_STATUSES, TASK_STATUSES } from "./types.js";
+import { AGENT_STATUSES, PROVIDERS, TASK_STATUSES } from "./types.js";
 
 const trimmed = (max: number) => z.string().trim().max(max);
 
@@ -29,6 +29,7 @@ export const createAgentSchema = z.object({
   reportsTo: z.string().min(1).nullable().default(null),
   instructions: trimmed(8000).default(""),
   model: trimmed(80).default(""),
+  provider: z.enum(PROVIDERS).optional(),
   budgetMonthlyUsd: budgetSchema.default(null),
 });
 export type CreateAgentInput = z.infer<typeof createAgentSchema>;
@@ -40,6 +41,7 @@ export const updateAgentSchema = z
     reportsTo: z.string().min(1).nullable(),
     instructions: trimmed(8000),
     model: trimmed(80),
+    provider: z.enum(PROVIDERS),
     status: z.enum(AGENT_STATUSES),
     budgetMonthlyUsd: budgetSchema,
   })

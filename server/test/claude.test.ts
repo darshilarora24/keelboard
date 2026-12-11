@@ -108,4 +108,17 @@ describe("stream-json parsing", () => {
     );
     expect(final).toMatchObject({ isError: true, subtype: "error_max_budget_usd", costUsd: 0.017 });
   });
+
+  it("counts input tokens including cache reads and writes", () => {
+    const final = handleStreamLine(
+      JSON.stringify({
+        type: "result",
+        subtype: "success",
+        total_cost_usd: 0.1,
+        usage: { input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 3000, output_tokens: 45 },
+      }),
+      () => {},
+    );
+    expect(final).toMatchObject({ inputTokens: 3210, outputTokens: 45 });
+  });
 });

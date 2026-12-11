@@ -256,7 +256,9 @@ export class Orchestrator {
       return;
     }
     const startedAt = nowIso();
-    this.store.db.prepare(`UPDATE runs SET status = 'running', started_at = ? WHERE id = ?`).run(startedAt, runId);
+    this.store.db
+      .prepare(`UPDATE runs SET status = 'running', started_at = ?, provider = (SELECT provider FROM agents WHERE id = ?) WHERE id = ?`)
+      .run(startedAt, queued.agentId, runId);
     const controller = new AbortController();
     this.active.set(runId, controller);
     const run = this.store.getRun(companyId, runId);
@@ -326,6 +328,8 @@ export class Orchestrator {
         error: status === "cancelled" ? (outcome.error ?? "run was stopped") : (outcome.error ?? null),
         summary: outcome.summary ?? null,
         costUsd: outcome.costUsd ?? null,
+        inputTokens: outcome.inputTokens ?? null,
+        outputTokens: outcome.outputTokens ?? null,
       });
     } finally {
       clearTimeout(timer);
@@ -348,10 +352,20 @@ export class Orchestrator {
   private finish(
     runId: string,
     status: RunStatus,
-    result: { exitCode: number | null; error?: string | null; summary?: string | null; costUsd?: number | null },
+    result: {
+      exitCode: number | null;
+      error?: string | null;
+      summary?: string | null;
+      costUsd?: number | null;
+      inputTokens?: number | null;
+      outputTokens?: number | null;
+    },
   ): void {
     this.store.db
-      .prepare(`UPDATE runs SET status = ?, finished_at = ?, exit_code = ?, error = ?, summary = ?, cost_usd = ? WHERE id = ?`)
+      .prepare(
+        `UPDATE runs SET status = ?, finished_at = ?, exit_code = ?, error = ?, summary = ?, cost_usd = ?, input_tokens = ?,
+           output_tokens = ? WHERE id = ?`,
+      )
       .run(
         status,
         nowIso(),
@@ -359,6 +373,8 @@ export class Orchestrator {
         result.error ?? null,
         result.summary ?? null,
         result.costUsd ?? null,
+        result.inputTokens ?? null,
+        result.outputTokens ?? null,
         runId,
       );
     this.active.delete(runId);

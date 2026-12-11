@@ -7,6 +7,7 @@ import { TokenSigner } from "./auth.js";
 import { Budgets } from "./budget.js";
 import { Bus } from "./bus.js";
 import { openDb } from "./db.js";
+import type { ProviderStatus } from "@keelboard/shared";
 import type { OrgDesigner } from "./designer.js";
 import { MemoryStore } from "./memory.js";
 import { Orchestrator } from "./runner/orchestrator.js";
@@ -23,6 +24,8 @@ export interface KeelboardOptions {
   runTimeoutMs?: number;
   signer?: TokenSigner;
   trustLocalBoard?: boolean;
+  /** Reports which agent CLIs are ready. Defaults to an empty list (tests). */
+  providers?: () => ProviderStatus[];
 }
 
 /** Wires the database, store, run orchestrator and API router together. */
@@ -43,7 +46,7 @@ export function createKeelboard(opts: KeelboardOptions) {
   });
   const app = express();
   app.disable("x-powered-by");
-  app.use("/api", createApi({ store, signer, orchestrator, memory, designer: opts.designer, budgets, approvals, trustLocalBoard: opts.trustLocalBoard ?? true }));
+  app.use("/api", createApi({ store, signer, orchestrator, memory, designer: opts.designer, budgets, approvals, trustLocalBoard: opts.trustLocalBoard ?? true, providers: opts.providers ?? (() => []) }));
   return {
     app,
     db,

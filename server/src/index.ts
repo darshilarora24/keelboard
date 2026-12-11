@@ -5,7 +5,10 @@ import express from "express";
 import { loadConfig } from "./config.js";
 import { createKeelboard } from "./keelboard.js";
 import { ClaudeOrgDesigner } from "./designer.js";
-import { ClaudeCliExecutor, resolveClaudeBin } from "./runner/claude.js";
+import { ClaudeCliExecutor } from "./runner/claude.js";
+import { CodexCliExecutor } from "./runner/codex.js";
+import { GeminiCliExecutor } from "./runner/gemini.js";
+import { cachedProviderCheck, ProviderRouter } from "./runner/providers.js";
 
 const config = loadConfig();
 const dev = process.argv.includes("--dev");
@@ -13,7 +16,12 @@ const uiRoot = fileURLToPath(new URL("../../ui", import.meta.url));
 
 const kb = createKeelboard({
   home: config.home,
-  executor: new ClaudeCliExecutor({ claudeBin: config.claudeBin, maxTurns: config.maxTurns }),
+  executor: new ProviderRouter({
+    claude: new ClaudeCliExecutor({ claudeBin: config.claudeBin, maxTurns: config.maxTurns }),
+    codex: new CodexCliExecutor({ codexBin: config.codexBin }),
+    gemini: new GeminiCliExecutor({ geminiBin: config.geminiBin, maxTurns: config.maxTurns }),
+  }),
+  providers: cachedProviderCheck(config),
   designer: new ClaudeOrgDesigner({ claudeBin: config.claudeBin, home: config.home, model: config.designerModel }),
   maxConcurrentRuns: config.maxConcurrentRuns,
   runTimeoutMs: config.runTimeoutMs,
@@ -48,10 +56,9 @@ const server = kb.app.listen(config.port, config.host, () => {
   const url = `http://${config.host === "::1" ? "[::1]" : config.host}:${config.port}`;
   kb.setApiUrl(url);
   kb.orchestrator.start();
-  const claude = resolveClaudeBin(config.claudeBin);
   console.log(`Keelboard is running at ${url}`);
   console.log(`  data:   ${config.home}`);
-  console.log(`  claude: ${claude ?? "NOT FOUND (agents cannot run; set KEELBOARD_CLAUDE_BIN)"}`);
+  console.log("  Run `pnpm doctor` to see which agent providers (Claude, ChatGPT, Gemini) are ready.");
 });
 server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") {

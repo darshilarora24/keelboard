@@ -24,6 +24,8 @@ export interface RunOutcome {
   summary?: string;
   error?: string;
   costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 export interface RunHooks {

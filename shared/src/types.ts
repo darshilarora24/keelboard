@@ -25,6 +25,15 @@ export interface Company {
 /** Why an agent is paused: by the board, or automatically when a budget ran out. */
 export type PauseReason = "board" | "agent_budget" | "company_budget";
 
+/** The command-line agent a run goes through, signed in with the user's own subscription. */
+export const PROVIDERS = ["claude", "codex", "gemini"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+export const PROVIDER_LABELS: Record<Provider, string> = {
+  claude: "Claude (Claude Code)",
+  codex: "ChatGPT (Codex)",
+  gemini: "Google (Gemini CLI)",
+};
+
 export interface Agent {
   id: string;
   companyId: string;
@@ -33,6 +42,8 @@ export interface Agent {
   reportsTo: string | null;
   instructions: string;
   model: string;
+  /** Which CLI runs this agent. */
+  provider: Provider;
   status: AgentStatus;
   pausedReason: PauseReason | null;
   /** Monthly spending cap for this agent in USD, or null for no cap. */
@@ -93,7 +104,23 @@ export interface Run {
   exitCode: number | null;
   error: string | null;
   summary: string | null;
+  /** Reported by Claude Code only; ChatGPT and Gemini subscription runs report tokens, not dollars. */
   costUsd: number | null;
+  /** Provider that ran it (set when the run starts). */
+  provider: Provider | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+/** Whether a provider's CLI is installed and signed in on this machine. */
+export interface ProviderStatus {
+  id: Provider;
+  label: string;
+  installed: boolean;
+  version: string | null;
+  signedIn: boolean | null;
+  /** What to do next when it is not ready. */
+  hint: string | null;
 }
 
 export interface RunEvent {

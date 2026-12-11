@@ -1,7 +1,8 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { mcpEnv, runCli, truncate } from "./cli.js";
 import type { RunContext, RunExecutor, RunHooks, RunOutcome } from "./types.js";
 
 const MCP_SCRIPT = fileURLToPath(new URL("../mcp/keelboard-mcp.mjs", import.meta.url));
@@ -66,32 +67,20 @@ export function buildClaudeArgs(ctx: RunContext, mcpConfigPath: string, maxTurns
   return args;
 }
 
-function killTree(pid: number | undefined): void {
-  if (!pid) return;
-  if (isWindows) {
-    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
-  } else {
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        /* already gone */
-      }
-    }
-  }
-}
-
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n)}… (${s.length - n} more chars)` : s;
+export interface ClaudeResult {
+  result?: string;
+  costUsd?: number;
+  isError?: boolean;
+  subtype?: string;
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 /** Turns one line of `--output-format stream-json` into run-log events. Returns the final result, if any. */
 export function handleStreamLine(
   line: string,
   emit: RunHooks["emit"],
-): { result?: string; costUsd?: number; isError?: boolean; subtype?: string } | undefined {
+): ClaudeResult | undefined {
   let msg: any;
   try {
     msg = JSON.parse(line);
@@ -119,11 +108,19 @@ export function handleStreamLine(
   } else if (msg.type === "result") {
     const result = typeof msg.result === "string" ? msg.result : "";
     emit("result", `${msg.subtype ?? "done"} · ${msg.num_turns ?? "?"} turns${msg.total_cost_usd != null ? ` · $${Number(msg.total_cost_usd).toFixed(4)}` : ""}`);
+    const u = msg.usage ?? {};
+    const tokens = (...keys: string[]) => keys.reduce((n, k) => n + (Number(u[k]) || 0), 0);
     return {
       result,
       costUsd: msg.total_cost_usd,
       isError: Boolean(msg.is_error) || msg.subtype !== "success",
       subtype: msg.subtype,
+      ...(msg.usage
+        ? {
+            inputTokens: tokens("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
+            outputTokens: tokens("output_tokens"),
+          }
+        : {}),
     };
   }
   return;
@@ -152,11 +149,7 @@ export class ClaudeCliExecutor implements RunExecutor {
             type: "stdio",
             command: process.execPath,
             args: [MCP_SCRIPT],
-            env: {
-              KEELBOARD_API_URL: ctx.apiUrl,
-              KEELBOARD_RUN_TOKEN: ctx.token,
-              KEELBOARD_COMPANY_ID: ctx.company.id,
-            },
+            env: mcpEnv(ctx),
           },
         },
       }),
@@ -166,65 +159,36 @@ export class ClaudeCliExecutor implements RunExecutor {
     const args = buildClaudeArgs(ctx, mcpConfigPath, this.opts.maxTurns);
     hooks.emit("system", `starting ${path.basename(bin)} in ${ctx.workspaceDir}`);
 
-    return new Promise<RunOutcome>((resolve) => {
-      const child = spawn(bin, args, {
-        cwd: ctx.workspaceDir,
-        env: { ...process.env, KEELBOARD_RUN_TOKEN: ctx.token, KEELBOARD_API_URL: ctx.apiUrl },
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-        detached: !isWindows,
-      });
-      let final: ReturnType<typeof handleStreamLine>;
-      let stdoutBuf = "";
-      let stderrTail = "";
-
-      const onAbort = () => {
-        hooks.emit("system", "stopping run");
-        killTree(child.pid);
-      };
-      hooks.signal.addEventListener("abort", onAbort, { once: true });
-
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
-        stdoutBuf += chunk;
-        let nl: number;
-        while ((nl = stdoutBuf.indexOf("\n")) >= 0) {
-          const line = stdoutBuf.slice(0, nl).trim();
-          stdoutBuf = stdoutBuf.slice(nl + 1);
-          if (line) final = handleStreamLine(line, hooks.emit) ?? final;
-        }
-      });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
-        stderrTail = (stderrTail + chunk).slice(-4000);
-        for (const l of chunk.split(/\r?\n/)) if (l.trim()) hooks.emit("stderr", l);
-      });
-      child.on("error", (err) => {
-        hooks.signal.removeEventListener("abort", onAbort);
-        resolve({ ok: false, exitCode: null, error: `could not start Claude Code: ${err.message}` });
-      });
-      child.on("close", (code) => {
-        hooks.signal.removeEventListener("abort", onAbort);
-        if (stdoutBuf.trim()) final = handleStreamLine(stdoutBuf.trim(), hooks.emit) ?? final;
-        const ok = code === 0 && !final?.isError;
-        resolve({
-          ok,
-          exitCode: code,
-          summary: final?.result || undefined,
-          costUsd: final?.costUsd,
-          error: ok
-            ? undefined
-            : final?.subtype === "error_max_budget_usd"
-              ? "stopped: the run reached what was left of its budget"
-              : final?.subtype === "error_max_turns"
-                ? "stopped: the run reached its turn limit"
-                : final?.isError
-                  ? `Claude Code reported an error: ${final.result || final.subtype || "unknown"}`
-                  : stderrTail.trim() || `exited with code ${code}`,
-        });
-      });
-
-      child.stdin.end(ctx.prompt);
+    let final: ClaudeResult | undefined;
+    const { exitCode: code, stderrTail, spawnError } = await runCli({
+      cli: { command: bin, prefixArgs: [] },
+      args,
+      cwd: ctx.workspaceDir,
+      env: { ...process.env, KEELBOARD_RUN_TOKEN: ctx.token, KEELBOARD_API_URL: ctx.apiUrl },
+      stdin: ctx.prompt,
+      hooks,
+      onLine: (line) => {
+        final = handleStreamLine(line, hooks.emit) ?? final;
+      },
     });
+    if (spawnError) return { ok: false, exitCode: null, error: `could not start Claude Code: ${spawnError}` };
+    const ok = code === 0 && !final?.isError;
+    return {
+      ok,
+      exitCode: code,
+      summary: final?.result || undefined,
+      costUsd: final?.costUsd,
+      inputTokens: final?.inputTokens,
+      outputTokens: final?.outputTokens,
+      error: ok
+        ? undefined
+        : final?.subtype === "error_max_budget_usd"
+          ? "stopped: the run reached what was left of its budget"
+          : final?.subtype === "error_max_turns"
+            ? "stopped: the run reached its turn limit"
+            : final?.isError
+              ? `Claude Code reported an error: ${final.result || final.subtype || "unknown"}`
+              : stderrTail.trim() || `exited with code ${code}`,
+    };
   }
 }
