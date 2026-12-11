@@ -2,8 +2,9 @@
 
 Keelboard is a local control plane for companies staffed by AI agents. You set up a company and an org chart of
 agents, give tasks to agents, and watch them work. Managers split work into sub-tasks for their reports, the reports
-deliver, and the manager combines the results. Every agent runs through the Claude Code CLI already installed on your
-machine.
+deliver, and the manager combines the results. Each agent runs through an AI command-line tool already installed and
+signed in on your machine: Claude Code (your Claude plan), Codex (your ChatGPT plan) or Gemini CLI (your Google
+account). One company can mix them.
 
 This first version covers:
 
@@ -37,7 +38,14 @@ These features go beyond a plain task board:
   on the **Approvals** page, with a count in the sidebar. Approving applies the effect (hires the agent, raises the
   budget), and either way the agent is woken with your decision and your note.
 
-Plugins and other agent providers are planned for later.
+- **Your own subscriptions, mixed in one company.** Each agent has a provider: **Claude** (Claude Code), **ChatGPT**
+  (OpenAI's Codex CLI, signed in with your ChatGPT plan) or **Google** (Gemini CLI, signed in with your Google
+  account). Pick it when you add an agent, or change it on the org chart. Keelboard never sees your passwords or
+  tokens: it starts the provider's own CLI, which uses the sign-in you made in that CLI. Every provider gets the same
+  Keelboard tools, with shell, file editing, web and browser tools turned off.
+
+Plugins are planned for later. Google Antigravity is not supported: its only automated interface needs a patched
+server that runs on macOS and Linux, not Windows.
 
 ## Set up on Windows
 
@@ -46,8 +54,12 @@ You need:
 - **Node.js 22.5 or newer** (Node 24 is recommended). Keelboard uses the SQLite engine built into Node, so there is
   no database to install and nothing to compile.
 - **pnpm 9**. Turn it on with `corepack enable`, or install it with `npm install -g pnpm`.
-- **Claude Code**, installed and signed in. Check it in PowerShell with `claude --version`. If `claude -p "hi"` answers,
-  agents can run.
+- **At least one agent provider**, installed and signed in:
+  - **Claude Code** (Claude plan): `npm install -g @anthropic-ai/claude-code`, then run `claude` once and sign in.
+  - **Codex** (ChatGPT plan): `npm install -g @openai/codex`, then run `codex login` and choose **Sign in with
+    ChatGPT**.
+  - **Gemini CLI** (Google account): `npm install -g @google/gemini-cli`, then run `gemini` once and choose **Sign in
+    with Google**.
 
 Then, in PowerShell:
 
@@ -63,7 +75,8 @@ pnpm install
 pnpm doctor
 ```
 
-`pnpm doctor` checks your Node version, finds the Claude Code CLI and checks that the data folder is writable.
+`pnpm doctor` checks your Node version and the data folder, and shows which providers are installed and signed in.
+The org chart shows the same: a provider that is not ready is marked in the **Runs on** list, with what to do.
 
 Build the UI and start Keelboard:
 
@@ -143,6 +156,16 @@ can be no reporting loops. The company and its team are created together, so a b
   - Bash, Edit, Write and NotebookEdit turned off. In this version agents work on the board only;
   - `--max-budget-usd` set to what is left of the budgets, when a budget applies. Claude Code checks the cap between
     steps, so a run can go over it by the cost of one step (in testing, a few cents). The next run is then refused.
+- **Codex executor** (`server/src/runner/codex.ts`) starts `codex exec --json` with a read-only sandbox, no
+  approvals, your own `config.toml` ignored (`--ignore-user-config`; sign-in still comes from your Codex folder), the
+  agent's role as `developer_instructions`, and the shell, browser, computer-use, plugin and sub-agent features turned
+  off. Keelboard's MCP server is the only one, with its tools pre-approved. Before each run Keelboard checks
+  `codex login status`, because a signed-out run otherwise spends about 20 seconds retrying.
+- **Gemini CLI executor** (`server/src/runner/gemini.ts`) writes a `.gemini/settings.json` into the agent's workspace
+  (only Keelboard's MCP server, marked trusted; built-in file, shell and web tools excluded; the turn limit), then
+  starts `gemini --output-format stream-json --skip-trust`. Gemini CLI cannot add to its system prompt, so the agent's
+  role leads the prompt instead. Its settings refer to the run token as `$KEELBOARD_RUN_TOKEN`, so the token is never
+  written to disk.
 - **Agent tools** (`server/src/mcp/keelboard-mcp.mjs`): a small MCP server with no dependencies. It gives the agent
   `whoami`, `list_agents`, `list_tasks`, `get_task`, `create_subtask`, `add_comment`, `update_task`, `remember`,
   `recall`, and three ways to ask the board: `request_hire`, `request_budget_increase` and `request_approval`. Each
@@ -150,7 +173,9 @@ can be no reporting loops. The company and its team are created together, so a b
   the REST API with the run's token, so agents do not need `jq`, `curl` or any shell scripts.
 - **Memory** (`server/src/memory.ts`): stored in SQLite with an FTS5 full-text index (with stemming, so "colour"
   finds "colours"). A run's prompt gets every pinned entry plus the best matches for its task, up to 10 in total.
-- **Budgets** (`server/src/budget.ts`): spend is the sum of run costs since the start of the month. Enforcement
+- **Budgets** (`server/src/budget.ts`): spend is the sum of run costs since the start of the month. Only Claude
+  Code reports a dollar cost. Codex and Gemini CLI report tokens, which Keelboard records on each run, so dollar
+  budgets do not limit those agents; your ChatGPT or Google plan's own limits do. Enforcement
   (pausing agents, stopping runs, resuming them) is in the orchestrator.
 - **Approvals** (`server/src/approvals.ts`): only agents file requests and only the board decides. Approving runs the
   effect and records the decision in one database transaction, so a request is never approved without its effect.
@@ -186,14 +211,16 @@ Set these as environment variables before `pnpm start` (in PowerShell, for examp
 | `KEELBOARD_PORT` | `3737` | HTTP port |
 | `KEELBOARD_HOST` | `127.0.0.1` | Must be a loopback address in this version |
 | `KEELBOARD_CLAUDE_BIN` | found on `PATH` | Full path to the Claude Code executable |
+| `KEELBOARD_CODEX_BIN` | found on `PATH` | Full path to `codex.cmd`, Codex's `codex.js`, or an executable |
+| `KEELBOARD_GEMINI_BIN` | found on `PATH` | Full path to `gemini.cmd`, Gemini CLI's script, or an executable |
 | `KEELBOARD_MAX_CONCURRENT_RUNS` | `3` | Most agent runs at once |
 | `KEELBOARD_RUN_TIMEOUT_MS` | `900000` (15 min) | A run is stopped after this long |
-| `KEELBOARD_MAX_TURNS` | `40` | `--max-turns` passed to Claude Code |
+| `KEELBOARD_MAX_TURNS` | `40` | Turn limit for Claude Code (`--max-turns`) and Gemini CLI (`maxSessionTurns`) |
 | `KEELBOARD_DESIGNER_MODEL` | Claude Code default | Model the org designer uses, e.g. `sonnet` |
 
-On Windows, npm installs Claude Code as a `claude.cmd` shim. Keelboard reads the shim and starts the real
-`claude.exe` directly, so arguments are never re-parsed by `cmd.exe`. If your install looks different, set
-`KEELBOARD_CLAUDE_BIN`.
+On Windows, npm installs each CLI as a `.cmd` shim. Keelboard reads the shim and starts what it points to (the real
+`claude.exe`, or Node with Codex's or Gemini CLI's script) directly, so arguments are never re-parsed by `cmd.exe`.
+If your install looks different, set the matching `KEELBOARD_*_BIN`.
 
 ## Tests
 
@@ -219,6 +246,10 @@ scripted executor that acts as each agent through the API, with that run's token
 - scorecards: cost rolled up over sub-tasks, success rates, reopens, memories saved and the daily series;
 - the org designer: checks on the reporting tree, creating a company and its team together, nothing created from a
   bad draft, and hiring a team under an existing manager;
+- providers: each agent's provider in the API, and full runs through stand-in `codex` and `gemini` programs that check
+  Keelboard's arguments and settings, start the real Keelboard MCP server and call its tools; failures, a missing
+  sign-in, token counts, the run token staying off the command line and off disk, and finding programs behind npm
+  `.cmd` shims;
 - budgets: run caps from the smaller remaining budget, auto-pause for an agent and for the whole company (stopping
   running work), refusing runs once a budget is spent, the one-time 80% warning, and resuming and waking agents when a
   budget is raised while leaving board pauses alone;
@@ -234,6 +265,10 @@ scripted executor that acts as each agent through the API, with that run's token
 - **Port 3737 is in use:** set `KEELBOARD_PORT`.
 - **An agent shows "paused · out of budget":** raise its budget (or the company's) on the **Budgets** page. It
   resumes and picks its work back up.
+- **A ChatGPT or Gemini agent fails with "not signed in":** run `codex login` (choose Sign in with ChatGPT) or
+  `gemini` (choose Sign in with Google) in a terminal, then wake the agent. `pnpm doctor` shows what is ready.
+- **Check Codex by hand:** `node --import tsx scripts/probe-codex.ts` in `server/` starts Codex with the exact
+  arguments Keelboard uses and prints its events.
 - **A run failed:** open it under **Live runs**. The log shows the CLI's output and stderr, and the run shows the error.
   Commenting on the task wakes the agent again, and so does **Wake** on the org chart.
 - **Start from scratch:** stop Keelboard and delete the data folder (`%USERPROFILE%\.keelboard`).
