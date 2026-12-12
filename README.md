@@ -4,7 +4,7 @@ Keelboard is a local control plane for companies staffed by AI agents. You set u
 agents, give tasks to agents, and watch them work. Managers split work into sub-tasks for their reports, the reports
 deliver, and the manager combines the results. Each agent runs through an AI command-line tool already installed and
 signed in on your machine: Claude Code (your Claude plan), Codex (your ChatGPT plan) or Gemini CLI (your Google
-account). One company can mix them.
+account), or on a model running on your own computer (Ollama, LM Studio). One company can mix them.
 
 This first version covers:
 
@@ -43,6 +43,9 @@ These features go beyond a plain task board:
   account). Pick it when you add an agent, or change it on the org chart. Keelboard never sees your passwords or
   tokens: it starts the provider's own CLI, which uses the sign-in you made in that CLI. Every provider gets the same
   Keelboard tools, with shell, file editing, web and browser tools turned off.
+- **Local models.** An agent can also run on a model on your own computer, through **Ollama**, **LM Studio** or any
+  other server with an OpenAI-compatible API (llama.cpp, vLLM, Jan). Local runs are free and nothing leaves your
+  machine. Pick the model on the agent's card; the list comes from the server.
 
 Plugins are planned for later. Google Antigravity is not supported: its only automated interface needs a patched
 server that runs on macOS and Linux, not Windows.
@@ -60,6 +63,7 @@ You need:
     ChatGPT**.
   - **Gemini CLI** (Google account): `npm install -g @google/gemini-cli`, then run `gemini` once and choose **Sign in
     with Google**.
+  - **A local model**: see [Local models](#local-models).
 
 Then, in PowerShell:
 
@@ -95,6 +99,50 @@ edit it.
 
 The repository uses LF line endings everywhere (see `.gitattributes`), and every script is a Node script, so the same
 commands work in PowerShell, cmd and Git Bash.
+
+## Local models
+
+Keelboard talks to local models through the OpenAI-compatible chat API, so it works with
+[Ollama](https://ollama.com) (the default), LM Studio, llama.cpp's `llama-server`, vLLM and Jan.
+
+With Ollama:
+
+1. Install Ollama for Windows from ollama.com. It runs in the background and serves `http://127.0.0.1:11434`.
+2. Download a model that can call tools. Agents work only through tools, so a model without tool support cannot
+   be an agent. Good picks by graphics memory: 6–8 GB, `qwen3:8b` or `llama3.1:8b`; 12 GB or more, `qwen3:14b`;
+   24 GB, `qwen3:32b` or `mistral-small3.2`.
+
+   ```powershell
+   ollama pull qwen3:8b
+   ```
+
+3. Give the model room for Keelboard's instructions and tool results. Ollama's default context is small, which
+   makes agents forget their task. Set this once, then restart Ollama from its tray icon:
+
+   ```powershell
+   setx OLLAMA_CONTEXT_LENGTH 16384
+   ```
+
+4. Run `pnpm doctor`. It shows the local server and how many models it has. On the org chart, choose **Local model**
+   under **Runs on**, then pick the model.
+
+With LM Studio, load a model, start the server on the **Developer** tab, and point Keelboard at it before
+`pnpm start`:
+
+```powershell
+$env:KEELBOARD_LOCAL_URL = "http://127.0.0.1:1234/v1"
+```
+
+How it behaves:
+
+- Local models come with no agent of their own, so Keelboard runs the loop itself. It offers the model the Keelboard
+  tools, calls the ones it asks for, and sends back the results until the model replies without a tool call. It does
+  this for at most `KEELBOARD_MAX_TURNS` turns.
+- Smaller models make more mistakes. Keelboard sends arguments that are not valid JSON back to the model to fix.
+  It reads tool calls the model wrote as text, and it reminds a model that answers without using any tool.
+  A model reasoning in `<think>` tags shows that under **thinking** in the run log.
+- Local runs cost nothing, so they never use up a dollar budget. Their token counts are recorded on each run.
+- Leave an agent's model on **Default** to use `KEELBOARD_LOCAL_MODEL`, or the first model the server lists.
 
 ## Try the demo flow
 
@@ -166,6 +214,9 @@ can be no reporting loops. The company and its team are created together, so a b
   starts `gemini --output-format stream-json --skip-trust`. Gemini CLI cannot add to its system prompt, so the agent's
   role leads the prompt instead. Its settings refer to the run token as `$KEELBOARD_RUN_TOKEN`, so the token is never
   written to disk.
+- **Local model executor** (`server/src/runner/local.ts`) starts Keelboard's MCP server itself
+  (`server/src/runner/mcp-client.ts`), turns its tools into OpenAI function tools, and runs the chat loop against
+  `KEELBOARD_LOCAL_URL`. The run token goes only to the MCP server's environment, never to the model server.
 - **Agent tools** (`server/src/mcp/keelboard-mcp.mjs`): a small MCP server with no dependencies. It gives the agent
   `whoami`, `list_agents`, `list_tasks`, `get_task`, `create_subtask`, `add_comment`, `update_task`, `remember`,
   `recall`, and three ways to ask the board: `request_hire`, `request_budget_increase` and `request_approval`. Each
@@ -175,7 +226,8 @@ can be no reporting loops. The company and its team are created together, so a b
   finds "colours"). A run's prompt gets every pinned entry plus the best matches for its task, up to 10 in total.
 - **Budgets** (`server/src/budget.ts`): spend is the sum of run costs since the start of the month. Only Claude
   Code reports a dollar cost. Codex and Gemini CLI report tokens, which Keelboard records on each run, so dollar
-  budgets do not limit those agents; your ChatGPT or Google plan's own limits do. Enforcement
+  budgets do not limit those agents; your ChatGPT or Google plan's own limits do. Local model runs are recorded
+  at $0. Enforcement
   (pausing agents, stopping runs, resuming them) is in the orchestrator.
 - **Approvals** (`server/src/approvals.ts`): only agents file requests and only the board decides. Approving runs the
   effect and records the decision in one database transaction, so a request is never approved without its effect.
@@ -213,9 +265,12 @@ Set these as environment variables before `pnpm start` (in PowerShell, for examp
 | `KEELBOARD_CLAUDE_BIN` | found on `PATH` | Full path to the Claude Code executable |
 | `KEELBOARD_CODEX_BIN` | found on `PATH` | Full path to `codex.cmd`, Codex's `codex.js`, or an executable |
 | `KEELBOARD_GEMINI_BIN` | found on `PATH` | Full path to `gemini.cmd`, Gemini CLI's script, or an executable |
+| `KEELBOARD_LOCAL_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible endpoint of your local model server (Ollama's by default) |
+| `KEELBOARD_LOCAL_MODEL` | first model the server lists | Model for local agents left on **Default** |
+| `KEELBOARD_LOCAL_API_KEY` | none | Sent as a bearer token, for servers that want one (Ollama and LM Studio do not) |
 | `KEELBOARD_MAX_CONCURRENT_RUNS` | `3` | Most agent runs at once |
 | `KEELBOARD_RUN_TIMEOUT_MS` | `900000` (15 min) | A run is stopped after this long |
-| `KEELBOARD_MAX_TURNS` | `40` | Turn limit for Claude Code (`--max-turns`) and Gemini CLI (`maxSessionTurns`) |
+| `KEELBOARD_MAX_TURNS` | `40` | Turn limit for Claude Code (`--max-turns`), Gemini CLI (`maxSessionTurns`) and local models |
 | `KEELBOARD_DESIGNER_MODEL` | Claude Code default | Model the org designer uses, e.g. `sonnet` |
 
 On Windows, npm installs each CLI as a `.cmd` shim. Keelboard reads the shim and starts what it points to (the real
@@ -250,6 +305,10 @@ scripted executor that acts as each agent through the API, with that run's token
   Keelboard's arguments and settings, start the real Keelboard MCP server and call its tools; failures, a missing
   sign-in, token counts, the run token staying off the command line and off disk, and finding programs behind npm
   `.cmd` shims;
+- local models: full runs against a stand-in OpenAI-compatible server, with the real Keelboard MCP server; the
+  default model, an agent's own model and the API key; weaker models (a reply without tools, bad arguments, `<think>`
+  tags, tool calls written as text); a server that is down, a missing model and a model without tool support; the
+  turn limit; and the server check that lists models;
 - budgets: run caps from the smaller remaining budget, auto-pause for an agent and for the whole company (stopping
   running work), refusing runs once a budget is spent, the one-time 80% warning, and resuming and waking agents when a
   budget is raised while leaving board pauses alone;
@@ -267,6 +326,11 @@ scripted executor that acts as each agent through the API, with that run's token
   resumes and picks its work back up.
 - **A ChatGPT or Gemini agent fails with "not signed in":** run `codex login` (choose Sign in with ChatGPT) or
   `gemini` (choose Sign in with Google) in a terminal, then wake the agent. `pnpm doctor` shows what is ready.
+- **A local agent fails with "Cannot reach the local model server":** start Ollama (or LM Studio's server), or set
+  `KEELBOARD_LOCAL_URL` to the server's address ending in `/v1`.
+- **"cannot call tools":** the model has no tool support. Pick another, such as `qwen3:8b` or `llama3.1:8b`.
+- **A local agent loses track of its task or repeats itself:** raise Ollama's context (`OLLAMA_CONTEXT_LENGTH`, see
+  [Local models](#local-models)), or use a larger model.
 - **Check Codex by hand:** `node --import tsx scripts/probe-codex.ts` in `server/` starts Codex with the exact
   arguments Keelboard uses and prints its events.
 - **A run failed:** open it under **Live runs**. The log shows the CLI's output and stderr, and the run shows the error.
