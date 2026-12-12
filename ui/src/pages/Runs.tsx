@@ -110,7 +110,7 @@ function RunDetail({ companyId, runId, taskLabel }: { companyId: string; runId: 
           {r.costUsd != null && (
             <>
               <dt>Cost</dt>
-              <dd className="small">${r.costUsd.toFixed(4)}</dd>
+              <dd className="small">{r.provider === "local" ? "Free (local model)" : `$${r.costUsd.toFixed(4)}`}</dd>
             </>
           )}
           {r.inputTokens != null && (

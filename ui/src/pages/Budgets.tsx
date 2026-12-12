@@ -188,7 +188,8 @@ export function BudgetsPage() {
           <p className="small sub">
             Spend is checked between an agent's steps, so a run can go over its cap by the cost of one step. Dollar
             budgets limit Claude agents only: ChatGPT (Codex) and Gemini agents run on your plan, which reports tokens
-            rather than dollars, so they count against that plan's own limits instead.
+            rather than dollars, so they count against that plan's own limits instead. Local models run on your own
+            computer and cost nothing, so they never use up a budget.
           </p>
         </>
       )}

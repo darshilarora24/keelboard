@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
 import type { Provider } from "@keelboard/shared";
-import { AgentSelect, ErrorBox, Loading, ProviderHint, ProviderSelect, useAgents, useCompanyId, useProviders } from "../components";
+import { AgentSelect, ErrorBox, LocalModelSelect, Loading, ProviderHint, ProviderSelect, useAgents, useCompanyId, useProviders } from "../components";
 import { pauseLabel } from "./Budgets";
 
 export function OrgPage() {
@@ -58,8 +58,13 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
   });
   const wake = useMutation({ mutationFn: () => api.wakeAgent(companyId, agent.id) });
   const providers = useProviders();
+  // Model names belong to one provider, so switching provider goes back to that provider's default model.
   const setProvider = useMutation({
-    mutationFn: (provider: Provider) => api.updateAgent(companyId, agent.id, { provider }),
+    mutationFn: (provider: Provider) => api.updateAgent(companyId, agent.id, { provider, model: "" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["agents", companyId] }),
+  });
+  const setModel = useMutation({
+    mutationFn: (model: string) => api.updateAgent(companyId, agent.id, { model }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["agents", companyId] }),
   });
   return (
@@ -89,6 +94,18 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
           onChange={(p) => setProvider.mutate(p)}
         />
       </label>
+      {agent.provider === "local" && (
+        <label className="small sub" style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6 }}>
+          Model
+          <LocalModelSelect
+            label={`${agent.name}'s local model`}
+            value={agent.model}
+            statuses={providers.data}
+            disabled={setModel.isPending || running}
+            onChange={(m) => setModel.mutate(m)}
+          />
+        </label>
+      )}
       <ProviderHint provider={agent.provider} statuses={providers.data} />
       <div className="row">
         <button className="small" onClick={() => wake.mutate()} disabled={agent.status !== "active" || wake.isPending}>
@@ -103,7 +120,7 @@ function AgentCard({ agent, companyId, running }: { agent: Agent; companyId: str
           {agent.status === "active" ? "Pause" : "Resume"}
         </button>
       </div>
-      <ErrorBox error={toggle.error ?? wake.error ?? setProvider.error} />
+      <ErrorBox error={toggle.error ?? wake.error ?? setProvider.error ?? setModel.error} />
     </div>
   );
 }
@@ -167,11 +184,15 @@ function NewAgentForm({ companyId, onDone }: { companyId: string; onDone: () => 
         </label>
         <label style={{ flex: 1 }}>
           Model (optional)
-          <input
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={provider === "claude" ? "Default, or e.g. sonnet" : provider === "codex" ? "Default, or e.g. gpt-5" : "Default, or e.g. gemini-2.5-pro"}
-          />
+          {provider === "local" ? (
+            <LocalModelSelect value={model} onChange={setModel} statuses={providers.data} />
+          ) : (
+            <input
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder={provider === "claude" ? "Default, or e.g. sonnet" : provider === "codex" ? "Default, or e.g. gpt-5" : "Default, or e.g. gemini-2.5-pro"}
+            />
+          )}
         </label>
       </div>
       <ErrorBox error={create.error} />

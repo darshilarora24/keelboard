@@ -15,6 +15,7 @@ export function useProviders() {
 
 function providerNote(s: ProviderStatus | undefined): string {
   if (!s) return "";
+  if (s.id === "local" && !s.installed) return s.models ? " (no models)" : " (not running)";
   if (!s.installed) return " (not installed)";
   if (s.signedIn === false) return " (not signed in)";
   return "";
@@ -51,6 +52,35 @@ export function ProviderHint({ provider, statuses }: { provider: Provider; statu
   const s = statuses?.find((x) => x.id === provider);
   if (!s || (s.installed && s.signedIn !== false) || !s.hint) return null;
   return <p className="small warn-text" style={{ margin: 0 }}>{s.hint}</p>;
+}
+
+/** Picks which local model an agent uses, from the models the local server lists. */
+export function LocalModelSelect({
+  value,
+  onChange,
+  statuses,
+  disabled,
+  label = "Model",
+}: {
+  value: string;
+  onChange: (model: string) => void;
+  statuses: ProviderStatus[] | undefined;
+  disabled?: boolean;
+  label?: string;
+}) {
+  const models = statuses?.find((s) => s.id === "local")?.models ?? [];
+  const missing = value && !models.includes(value);
+  return (
+    <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{models.length ? `Default (${models[0]})` : "Default"}</option>
+      {missing && <option value={value}>{value} (not on the server)</option>}
+      {models.map((m) => (
+        <option key={m} value={m}>
+          {m}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 export const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
