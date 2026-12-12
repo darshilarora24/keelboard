@@ -39,6 +39,7 @@ async function setup() {
       claude,
       codex: new CodexCliExecutor({ codexBin: FAKE_CODEX }),
       gemini: new GeminiCliExecutor({ geminiBin: FAKE_GEMINI, maxTurns: 12 }),
+      local: new ScriptedExecutor({}),
     }),
   );
   const request = supertest.agent(kb.app);

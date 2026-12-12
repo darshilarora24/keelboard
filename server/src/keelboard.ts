@@ -25,7 +25,7 @@ export interface KeelboardOptions {
   signer?: TokenSigner;
   trustLocalBoard?: boolean;
   /** Reports which agent CLIs are ready. Defaults to an empty list (tests). */
-  providers?: () => ProviderStatus[];
+  providers?: () => ProviderStatus[] | Promise<ProviderStatus[]>;
 }
 
 /** Wires the database, store, run orchestrator and API router together. */

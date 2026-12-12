@@ -3,6 +3,7 @@ import { resolveClaudeBin } from "./claude.js";
 import { type CliCommand, resolveCli, runQuick } from "./cli.js";
 import { codexSignedIn } from "./codex.js";
 import { geminiSignedIn } from "./gemini.js";
+import { listLocalModels, localServerName } from "./local.js";
 import type { RunContext, RunExecutor, RunHooks, RunOutcome } from "./types.js";
 
 /** Sends each run to the executor for its agent's provider. */
@@ -21,12 +22,41 @@ export interface ProviderBins {
   claudeBin: string;
   codexBin: string;
   geminiBin: string;
+  localUrl: string;
+  localApiKey: string;
+  localModel: string;
 }
 
 const firstLine = (s: string) => s.trim().split(/\r?\n/)[0] || null;
 
-/** Checks which provider CLIs are installed and signed in on this machine. */
-export function checkProviders(bins: ProviderBins): ProviderStatus[] {
+/** Whether a local model server answers at the configured URL, and which models it has. */
+export async function checkLocalModels(bins: Pick<ProviderBins, "localUrl" | "localApiKey" | "localModel">): Promise<ProviderStatus> {
+  const [listed, name] = await Promise.all([listLocalModels(bins.localUrl, bins.localApiKey), localServerName(bins.localUrl)]);
+  const base = { id: "local" as const, label: PROVIDER_LABELS.local, signedIn: null };
+  if (!listed.ok) {
+    return {
+      ...base,
+      installed: false,
+      version: null,
+      hint: `No local model server at ${bins.localUrl}. Install Ollama (ollama.com) and run \`ollama pull qwen3:8b\`, or start LM Studio's server and set KEELBOARD_LOCAL_URL.`,
+    };
+  }
+  const missing = bins.localModel && !listed.models.includes(bins.localModel);
+  return {
+    ...base,
+    installed: listed.models.length > 0,
+    version: `${name ?? "OpenAI-compatible server"} · ${listed.models.length} model${listed.models.length === 1 ? "" : "s"}`,
+    models: listed.models,
+    hint: !listed.models.length
+      ? "The local model server has no models yet. Install one with tool support, e.g. `ollama pull qwen3:8b`."
+      : missing
+        ? `KEELBOARD_LOCAL_MODEL is ${bins.localModel}, which the server does not list.`
+        : null,
+  };
+}
+
+/** Checks which provider CLIs are installed and signed in on this machine, and whether a local model server is running. */
+export async function checkProviders(bins: ProviderBins): Promise<ProviderStatus[]> {
   const version = (cli: CliCommand | null) => {
     if (!cli) return null;
     const r = runQuick(cli, ["--version"]);
@@ -38,6 +68,7 @@ export function checkProviders(bins: ProviderBins): ProviderStatus[] {
   const gemini = resolveCli("gemini", bins.geminiBin);
   const codexIn = codex ? codexSignedIn(codex) : null;
   const geminiIn = gemini ? geminiSignedIn() : null;
+  const local = await checkLocalModels(bins);
   return [
     {
       id: "claude",
@@ -72,17 +103,21 @@ export function checkProviders(bins: ProviderBins): ProviderStatus[] {
           ? null
           : "Run `gemini` in a terminal once and choose Sign in with Google.",
     },
+    local,
   ];
 }
 
-/** checkProviders, remembered for a minute: each check starts three CLIs. */
-export function cachedProviderCheck(bins: ProviderBins): () => ProviderStatus[] {
+/** checkProviders, remembered for 30 seconds: each check starts three CLIs. */
+export function cachedProviderCheck(bins: ProviderBins): () => Promise<ProviderStatus[]> {
   let at = 0;
-  let last: ProviderStatus[] = [];
+  let last: Promise<ProviderStatus[]> | null = null;
   return () => {
-    if (Date.now() - at > 60_000) {
-      last = checkProviders(bins);
+    if (!last || Date.now() - at > 30_000) {
       at = Date.now();
+      last = checkProviders(bins);
+      last.catch(() => {
+        last = null;
+      });
     }
     return last;
   };

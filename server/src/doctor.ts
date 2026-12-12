@@ -23,10 +23,11 @@ try {
 }
 
 console.log("\nAgent providers (each agent picks one; you need at least one ready):");
-const providers = checkProviders(config);
+const providers = await checkProviders(config);
 for (const p of providers) {
   const ready = p.installed && p.signedIn !== false;
-  const state = !p.installed ? "not installed" : p.signedIn === false ? "installed, not signed in" : `ready${p.version ? ` (${p.version})` : ""}`;
+  const missing = p.id === "local" ? (p.models ? "server running, no models" : "no server running") : "not installed";
+  const state = !p.installed ? missing : p.signedIn === false ? "installed, not signed in" : `ready${p.version ? ` (${p.version})` : ""}`;
   line(ready ? "ok  " : "--  ", `${p.label}: ${state}`, ready ? "" : (p.hint ?? ""));
 }
 if (!providers.some((p) => p.installed && p.signedIn !== false)) {

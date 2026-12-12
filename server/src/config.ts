@@ -12,6 +12,12 @@ export interface Config {
   codexBin: string;
   /** Path to the Gemini CLI, or "" to look it up on PATH. */
   geminiBin: string;
+  /** OpenAI-compatible endpoint of a local model server, e.g. Ollama's http://127.0.0.1:11434/v1. */
+  localUrl: string;
+  /** API key for the local model server, if it wants one (Ollama and LM Studio do not). */
+  localApiKey: string;
+  /** Model local agents use when they name none, or "" for the first model the server lists. */
+  localModel: string;
   /** Most agent runs allowed at once across the instance. */
   maxConcurrentRuns: number;
   /** A run is stopped after this many milliseconds. */
@@ -37,6 +43,9 @@ export function loadConfig(): Config {
     claudeBin: process.env.KEELBOARD_CLAUDE_BIN || "",
     codexBin: process.env.KEELBOARD_CODEX_BIN || "",
     geminiBin: process.env.KEELBOARD_GEMINI_BIN || "",
+    localUrl: (process.env.KEELBOARD_LOCAL_URL || "http://127.0.0.1:11434/v1").replace(/\/+$/, ""),
+    localApiKey: process.env.KEELBOARD_LOCAL_API_KEY || "",
+    localModel: process.env.KEELBOARD_LOCAL_MODEL || "",
     maxConcurrentRuns: intFromEnv("KEELBOARD_MAX_CONCURRENT_RUNS", 3),
     runTimeoutMs: intFromEnv("KEELBOARD_RUN_TIMEOUT_MS", 15 * 60 * 1000),
     maxTurns: intFromEnv("KEELBOARD_MAX_TURNS", 40),

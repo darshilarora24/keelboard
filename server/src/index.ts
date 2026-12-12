@@ -8,6 +8,7 @@ import { ClaudeOrgDesigner } from "./designer.js";
 import { ClaudeCliExecutor } from "./runner/claude.js";
 import { CodexCliExecutor } from "./runner/codex.js";
 import { GeminiCliExecutor } from "./runner/gemini.js";
+import { LocalModelExecutor } from "./runner/local.js";
 import { cachedProviderCheck, ProviderRouter } from "./runner/providers.js";
 
 const config = loadConfig();
@@ -20,6 +21,7 @@ const kb = createKeelboard({
     claude: new ClaudeCliExecutor({ claudeBin: config.claudeBin, maxTurns: config.maxTurns }),
     codex: new CodexCliExecutor({ codexBin: config.codexBin }),
     gemini: new GeminiCliExecutor({ geminiBin: config.geminiBin, maxTurns: config.maxTurns }),
+    local: new LocalModelExecutor({ baseUrl: config.localUrl, apiKey: config.localApiKey, model: config.localModel, maxTurns: config.maxTurns }),
   }),
   providers: cachedProviderCheck(config),
   designer: new ClaudeOrgDesigner({ claudeBin: config.claudeBin, home: config.home, model: config.designerModel }),
@@ -58,7 +60,7 @@ const server = kb.app.listen(config.port, config.host, () => {
   kb.orchestrator.start();
   console.log(`Keelboard is running at ${url}`);
   console.log(`  data:   ${config.home}`);
-  console.log("  Run `pnpm doctor` to see which agent providers (Claude, ChatGPT, Gemini) are ready.");
+  console.log("  Run `pnpm doctor` to see which agent providers (Claude, ChatGPT, Gemini, local models) are ready.");
 });
 server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") {

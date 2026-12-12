@@ -26,12 +26,13 @@ export interface Company {
 export type PauseReason = "board" | "agent_budget" | "company_budget";
 
 /** The command-line agent a run goes through, signed in with the user's own subscription. */
-export const PROVIDERS = ["claude", "codex", "gemini"] as const;
+export const PROVIDERS = ["claude", "codex", "gemini", "local"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const PROVIDER_LABELS: Record<Provider, string> = {
   claude: "Claude (Claude Code)",
   codex: "ChatGPT (Codex)",
   gemini: "Google (Gemini CLI)",
+  local: "Local model (Ollama, LM Studio)",
 };
 
 export interface Agent {
@@ -121,6 +122,8 @@ export interface ProviderStatus {
   signedIn: boolean | null;
   /** What to do next when it is not ready. */
   hint: string | null;
+  /** Models the provider offers, when it can list them (local model servers). */
+  models?: string[];
 }
 
 export interface RunEvent {

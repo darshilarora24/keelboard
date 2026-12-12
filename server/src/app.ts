@@ -57,7 +57,7 @@ export interface AppDeps {
    */
   trustLocalBoard: boolean;
   /** Which agent CLIs are installed and signed in on this machine. */
-  providers: () => ProviderStatus[];
+  providers: () => ProviderStatus[] | Promise<ProviderStatus[]>;
 }
 
 export function createApi(deps: AppDeps): express.Router {
@@ -110,8 +110,8 @@ export function createApi(deps: AppDeps): express.Router {
     res.status(201).json(company);
   });
 
-  api.get("/providers", boardOnly, (_req, res) => {
-    res.json(deps.providers());
+  api.get("/providers", boardOnly, async (_req, res) => {
+    res.json(await deps.providers());
   });
 
   api.post("/org-designs", boardOnly, async (req, res) => {
